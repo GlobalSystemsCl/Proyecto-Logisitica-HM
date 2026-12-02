@@ -34,12 +34,16 @@ export default async function AprobacionesPage({
     SolicitudesService.getVehiculosInventario(),
   ]);
 
+  const solicitudInicialId = idDesdeParam((await searchParams).solicitud);
+
   return (
     <AprobacionesClient
+      // Otro `?solicitud=` (botón Revisar, campana) vuelve a montar la vista y abre esa.
+      key={solicitudInicialId ?? ''}
       solicitudes={solicitudes}
       vehiculos={vehiculos}
       sucursalesAsignadas={sucursalesAsignadas}
-      solicitudInicialId={idDesdeParam((await searchParams).solicitud)}
+      solicitudInicialId={solicitudInicialId}
       viewer={{
         id: profile.id,
         nombre: profile.nombre,

@@ -123,6 +123,11 @@ export default function AprobacionesClient({
     return false;
   }
 
+  function cerrarDetalle() {
+    setDetailTarget(null);
+    window.history.replaceState(null, '', urlSinParametro(window.location.href, 'solicitud'));
+  }
+
   function abrirAprobacion(sol: SolicitudLista) {
     const fecha = fechaInputValue(sol.fecha_limite);
     const vencida = !!fecha && fecha < hoyISO();
@@ -427,10 +432,38 @@ export default function AprobacionesClient({
         <SolicitudDetalleModal
           solicitud={detailTarget}
           vehiculosInventario={vehiculos}
-          onClose={() => {
-            setDetailTarget(null);
-            window.history.replaceState(null, '', urlSinParametro(window.location.href, 'solicitud'));
-          }}
+          onClose={cerrarDetalle}
+          acciones={
+            detailTarget.estado === 'pendiente_aprobacion' && puedoRechazar(detailTarget) ? (
+              <>
+                <button
+                  onClick={() => {
+                    const sol = detailTarget;
+                    cerrarDetalle();
+                    abrirAprobacion(sol);
+                  }}
+                  disabled={isSubmitting}
+                  className="px-4 py-2 rounded-xl bg-neutral-900 text-white text-sm font-semibold hover:bg-neutral-700 disabled:opacity-50 transition-colors cursor-pointer inline-flex items-center gap-1.5"
+                >
+                  <ThumbsUp className="w-4 h-4" />
+                  Aprobar
+                </button>
+                <button
+                  onClick={() => {
+                    const sol = detailTarget;
+                    cerrarDetalle();
+                    setRejectMotivo('');
+                    setRejectTarget(sol);
+                  }}
+                  disabled={isSubmitting}
+                  className="px-4 py-2 rounded-xl border border-neutral-300 text-neutral-700 text-sm font-semibold hover:border-red-300 hover:text-red-600 hover:bg-red-50 disabled:opacity-50 transition-colors cursor-pointer inline-flex items-center gap-1.5"
+                >
+                  <ThumbsDown className="w-4 h-4" />
+                  Rechazar
+                </button>
+              </>
+            ) : undefined
+          }
           onMensaje={(tipo, mensaje) =>
             tipo === 'error' ? void avisar(mensaje, 'No se pudo completar') : setFeedback({ type: tipo, message: mensaje })
           }

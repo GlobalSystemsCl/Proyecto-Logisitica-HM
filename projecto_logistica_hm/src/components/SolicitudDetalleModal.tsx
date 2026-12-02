@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowLeft,
   Car,
@@ -293,6 +293,8 @@ interface SolicitudDetalleModalProps {
   currentUserRol: UserRole;
   /** Abre el formulario de nueva solicitud. Se ofrece cuando la solicitud fue rechazada. */
   onCrearNueva?: () => void;
+  /** Botones propios de la vista que abre el detalle (p. ej. Aprobar / Rechazar en Aprobaciones), junto a Cancelar. */
+  acciones?: ReactNode;
 }
 
 export default function SolicitudDetalleModal({
@@ -306,6 +308,7 @@ export default function SolicitudDetalleModal({
   currentUserId,
   currentUserRol,
   onCrearNueva,
+  acciones,
 }: SolicitudDetalleModalProps) {
   const [detailTab, setDetailTab] = useState<'info' | 'historial' | 'obs' | 'docs'>('info');
   const { confirmar, dialogoConfirmacion } = useConfirmacion();
@@ -560,15 +563,18 @@ export default function SolicitudDetalleModal({
               Detalle de Solicitud
             </p>
             {/* Acciones */}
-            {puedeCancelar && (
-              <button
-                onClick={() => onCancelar(solicitud)}
-                disabled={isSubmitting}
-                className="inline-flex items-center gap-2 px-4 py-2 border border-neutral-300 rounded-xl text-sm font-medium text-neutral-700 hover:border-neutral-400 hover:bg-neutral-50 transition-colors cursor-pointer disabled:opacity-40"
-              >
-                <Ban className="w-4 h-4" /> Cancelar
-              </button>
-            )}
+            <div className="flex items-center gap-2">
+              {acciones}
+              {puedeCancelar && (
+                <button
+                  onClick={() => onCancelar(solicitud)}
+                  disabled={isSubmitting}
+                  className="inline-flex items-center gap-2 px-4 py-2 border border-neutral-300 rounded-xl text-sm font-medium text-neutral-700 hover:border-neutral-400 hover:bg-neutral-50 transition-colors cursor-pointer disabled:opacity-40"
+                >
+                  <Ban className="w-4 h-4" /> Cancelar
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Title + badge */}
