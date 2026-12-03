@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ASUNTO_CLAVE_RESTABLECIDA, ASUNTO_CREDENCIALES, EmailService, layoutCredenciales } from '@/services/email.service';
+import {
+  ASUNTO_CLAVE_RESTABLECIDA,
+  ASUNTO_CONFIRMAR_CUENTA,
+  ASUNTO_CREDENCIALES,
+  ASUNTO_REENVIO_CONFIRMACION,
+  EmailService,
+  layoutConfirmacionCuenta,
+  layoutCredenciales,
+} from '@/services/email.service';
 
 const fetchMock = vi.fn();
 
@@ -208,5 +216,98 @@ describe('layoutCredenciales', () => {
     );
     expect(l.boton?.url).toBe('https://otra/login');
     expect(l.detalles).toContainEqual(['Rol', 'otro']);
+  });
+});
+
+describe('layoutConfirmacionCuenta', () => {
+  const DATOS = {
+    toEmail: 'ana@test.com',
+    recipientName: 'Ana Soto',
+    enlace: 'https://app.test/auth/callback?token_hash=h',
+    motivo: 'registro' as const,
+    sucursal: 'Centro',
+    soporteEmail: 'soporte@test.com',
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('should_welcome_with_role_branch_and_confirm_button_when_registering', () => {
+    const l = layoutConfirmacionCuenta(DATOS, 'https://app.test/');
+
+    expect(l.asunto).toBe(ASUNTO_CONFIRMAR_CUENTA);
+    expect(l.titulo).toBe('Te damos la bienvenida');
+    expect(l.detalles).toEqual([
+      ['Correo', 'ana@test.com'],
+      ['Rol', 'Ejecutivo'],
+      ['Sucursal', 'Centro'],
+    ]);
+    expect(l.boton).toEqual({ texto: 'Confirmar mi correo', url: DATOS.enlace });
+    expect(l.aviso?.texto).toContain('soporte@test.com');
+    expect(l.notas?.[0]).toContain('vence en 1 hora');
+  });
+
+  it('should_point_to_login_when_link_could_not_be_generated', () => {
+    const l = layoutConfirmacionCuenta({ ...DATOS, enlace: null, sucursal: null, soporteEmail: null }, 'https://app.test');
+
+    expect(l.boton).toEqual({ texto: 'Ingresar a la plataforma', url: 'https://app.test/login' });
+    expect(l.notas?.[0]).toContain('te enviaremos el enlace de confirmación');
+    expect(l.detalles).toContainEqual(['Sucursal', 'Sin sucursal']);
+    expect(l.aviso?.texto).toBe('Si tu rol o tu sucursal no corresponden, contacta al administrador.');
+  });
+
+  it('should_send_only_confirmation_without_details_when_resending', () => {
+    const l = layoutConfirmacionCuenta({ ...DATOS, motivo: 'reenvio' }, 'https://app.test');
+
+    expect(l.asunto).toBe(ASUNTO_REENVIO_CONFIRMACION);
+    expect(l.titulo).toBe('Confirma tu correo');
+    expect(l.detalles).toBeUndefined();
+    expect(l.boton?.url).toBe(DATOS.enlace);
+  });
+});
+
+describe('EmailService.enviarConfirmacionCuenta', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubGlobal('fetch', fetchMock);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ messageId: 'm-9' }) });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it('should_send_escaped_email_with_confirmation_link', async () => {
+    const res = await EmailService.enviarConfirmacionCuenta({
+      toEmail: 'ana@test.com',
+      recipientName: '<b>Ana</b>',
+      enlace: 'https://app.test/auth/callback?token_hash=h&type=signup',
+      motivo: 'registro',
+      sucursal: 'Centro',
+    });
+
+    expect(res).toEqual({ success: true, messageId: 'm-9' });
+    const cuerpo = cuerpoEnviado() as unknown as { subject: string; htmlContent: string; to: Array<{ email: string }> };
+    expect(cuerpo.subject).toBe(ASUNTO_CONFIRMAR_CUENTA);
+    expect(cuerpo.to[0].email).toBe('ana@test.com');
+    expect(cuerpo.htmlContent).toContain('&lt;b&gt;Ana&lt;/b&gt;');
+    expect(cuerpo.htmlContent).toContain('token_hash=h&amp;type=signup');
+  });
+
+  it('should_return_failure_without_throwing_when_brevo_fails', async () => {
+    fetchMock.mockResolvedValue({ ok: false, status: 500, json: async () => ({ message: 'caído' }) });
+
+    const res = await EmailService.enviarConfirmacionCuenta({
+      toEmail: 'ana@test.com',
+      recipientName: 'Ana',
+      enlace: null,
+      motivo: 'reenvio',
+    });
+
+    expect(res).toEqual({ success: false, error: 'caído' });
   });
 });

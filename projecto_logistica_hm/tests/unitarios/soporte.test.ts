@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getSoporteEmail, mensajeCuentaDesactivada, mensajeRegistroActivo } from '@/lib/soporte';
+import { getSoporteEmail, mensajeCuentaDesactivada, mensajeRegistroPorConfirmar } from '@/lib/soporte';
 
 describe('getSoporteEmail', () => {
   beforeEach(() => {
@@ -41,7 +41,7 @@ describe('mensajeCuentaDesactivada', () => {
   });
 });
 
-describe('mensajeRegistroActivo', () => {
+describe('mensajeRegistroPorConfirmar', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
@@ -50,18 +50,19 @@ describe('mensajeRegistroActivo', () => {
     vi.unstubAllEnvs();
   });
 
-  it('should_say_account_is_active_with_role_branch_and_support_email', () => {
+  it('should_ask_to_confirm_email_and_mention_role_branch_and_support', () => {
     vi.stubEnv('NEXT_PUBLIC_SOPORTE_EMAIL', 'soporte@hmotores.cl');
-    expect(mensajeRegistroActivo('Centro')).toBe(
-      'Tu cuenta está activa con el perfil Ejecutivo (vendedor) en la sucursal Centro y ya puedes ingresar. ' +
-        'Si este no es tu rol o tu sucursal, escribe al administrador a soporte@hmotores.cl.'
+    expect(mensajeRegistroPorConfirmar('Centro', 'ana@test.com')).toBe(
+      'Tu cuenta quedó creada con el perfil Ejecutivo (vendedor) en la sucursal Centro. ' +
+        'Te enviamos un correo a ana@test.com: abre el enlace para confirmarlo antes de ingresar. ' +
+        'Si este no es tu rol o tu sucursal, envía un correo al administrador a jcarvajal@hmotores.cl.'
     );
   });
 
-  it('should_omit_branch_and_email_when_they_are_unknown', () => {
+  it('should_omit_branch_and_keep_admin_email_when_branch_is_unknown', () => {
     vi.stubEnv('NEXT_PUBLIC_SOPORTE_EMAIL', '');
-    const msg = mensajeRegistroActivo(null);
-    expect(msg).toContain('perfil Ejecutivo (vendedor) y ya puedes ingresar.');
-    expect(msg.endsWith('contacta al administrador.')).toBe(true);
+    const msg = mensajeRegistroPorConfirmar(null, 'ana@test.com');
+    expect(msg).toContain('perfil Ejecutivo (vendedor). Te enviamos');
+    expect(msg.endsWith('jcarvajal@hmotores.cl.')).toBe(true);
   });
 });

@@ -5,6 +5,8 @@ export interface AuthUser {
   id: string;
   email?: string;
   user_metadata?: Record<string, unknown>;
+  /** Ausente o null = correo sin confirmar (2026-12-03). */
+  email_confirmed_at?: string | null;
 }
 
 export interface ServerMock extends Omit<SupabaseMock, 'auth'> {
@@ -39,5 +41,5 @@ export function createServerClientMock(results: ResultsByTable = {}): ServerMock
 }
 
 export function authUser(overrides: Partial<AuthUser> = {}): AuthUser {
-  return { id: 'u-1', email: 'user@test.com', user_metadata: {}, ...overrides };
+  return { id: 'u-1', email: 'user@test.com', user_metadata: {}, email_confirmed_at: '2026-01-01T00:00:00Z', ...overrides };
 }

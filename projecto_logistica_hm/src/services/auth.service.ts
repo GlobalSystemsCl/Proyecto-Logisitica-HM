@@ -9,6 +9,12 @@ import { getAppUrl } from '@/lib/env';
 import { mensajeCuentaDesactivada } from '@/lib/soporte';
 import { validarDominioCorreo } from '@/lib/dominios';
 import {
+  enlaceConfirmacion,
+  esErrorCorreoSinConfirmar,
+  MENSAJE_CORREO_SIN_CONFIRMAR,
+  tipoVerificacion,
+} from '@/lib/confirmacionCorreo';
+import {
   ASUNTO_RECUPERACION,
   enlaceRecuperacion,
   htmlCorreoRecuperacion,
@@ -197,7 +203,14 @@ export class AuthService {
     email: string;
     password: string;
     sucursal_id?: number | null;
-  }): Promise<{ success: boolean; error?: string; usuarioId?: string; sucursalNombre?: string | null }> {
+  }): Promise<{
+    success: boolean;
+    error?: string;
+    usuarioId?: string;
+    sucursalNombre?: string | null;
+    /** Enlace para confirmar el correo (2026-12-03); `null` si no se pudo generar. */
+    enlaceConfirmacion?: string | null;
+  }> {
     try {
       const admin = createAdminClient();
       const cleanEmail = data.email.trim().toLowerCase();
@@ -253,16 +266,16 @@ export class AuthService {
         sucursalNombre = (sucursal as { nombre: string | null }).nombre ?? null;
       }
 
-      // La cuenta se crea con service_role y ya confirmada, en vez de
-      // `auth.signUp`: signUp hacía que Supabase enviara un correo de
-      // confirmación inútil (la cuenta se confirmaba enseguida) y, con el límite
-      // de correos por hora del SMTP integrado, los registros siguientes
-      // fallaban. Así además se puede desactivar el signup público de Supabase
-      // y /registro queda como único camino (brecha 012).
+      // La cuenta se crea con service_role en vez de `auth.signUp`: signUp
+      // envía el correo con el SMTP integrado de Supabase, que no entrega y tiene
+      // límite por hora. Así además se puede desactivar el signup público de
+      // Supabase y /registro queda como único camino (brecha 012).
+      // 2026-12-03: se crea SIN confirmar; el enlace de confirmación se genera
+      // abajo y lo envía la acción con Brevo. Hasta abrirlo no puede ingresar.
       const { data: authData, error: createError } = await admin.auth.admin.createUser({
         email: cleanEmail,
         password: data.password,
-        email_confirm: true,
+        email_confirm: false,
         // Brecha 002: el rol no viaja en los metadatos; el perfil (ejecutivo)
         // lo crea el upsert siguiente.
         user_metadata: {
@@ -314,10 +327,54 @@ export class AuthService {
         };
       }
 
-      return { success: true, usuarioId: authData.user.id, sucursalNombre };
+      // Si el enlace falla, la cuenta igual queda creada: al intentar ingresar
+      // se genera y envía otro.
+      const enlaceConfirmacion = await AuthService.generarEnlaceConfirmacion(cleanEmail, data.password);
+
+      return { success: true, usuarioId: authData.user.id, sucursalNombre, enlaceConfirmacion };
     } catch (err: unknown) {
       return { success: false, error: mensajeErrorUsuario(err, 'Error inesperado al registrar usuario') };
     }
+  }
+
+  /**
+   * Enlace para confirmar el correo de una cuenta del registro (2026-12-03),
+   * o `null` si Supabase no lo genera. Con la clave recién elegida se pide un
+   * enlace `signup`; si falla, o sin clave (reenvío), uno `magiclink`. El tipo
+   * del enlace es el que devuelve Supabase, y el callback confirma el correo
+   * si al verificarlo aún no lo estaba.
+   */
+  static async generarEnlaceConfirmacion(email: string, password?: string): Promise<string | null> {
+    try {
+      const admin = createAdminClient();
+      const intentos: Array<
+        { type: 'signup'; email: string; password: string } | { type: 'magiclink'; email: string }
+      > = [...(password ? [{ type: 'signup' as const, email, password }] : []), { type: 'magiclink' as const, email }];
+      for (const params of intentos) {
+        const { data, error } = await admin.auth.admin.generateLink(params);
+        const props = (data as { properties?: { hashed_token?: string; verification_type?: string } } | null)?.properties;
+        if (!error && props?.hashed_token) {
+          return enlaceConfirmacion(getAppUrl(), props.hashed_token, tipoVerificacion(props.verification_type, params.type));
+        }
+        console.error(`[confirmación] No se pudo generar el enlace ${params.type}:`, error);
+      }
+      return null;
+    } catch (err) {
+      console.error('[confirmación] Error al generar el enlace:', err);
+      return null;
+    }
+  }
+
+  /** Envía otro enlace de confirmación a quien intenta ingresar sin confirmar. Nunca lanza. */
+  static async reenviarConfirmacion(usuario: { email: string; nombre?: string | null; apellido?: string | null }): Promise<void> {
+    const enlace = await AuthService.generarEnlaceConfirmacion(usuario.email);
+    if (!enlace) return;
+    await EmailService.enviarConfirmacionCuenta({
+      toEmail: usuario.email,
+      recipientName: `${usuario.nombre ?? ''} ${usuario.apellido ?? ''}`.trim(),
+      enlace,
+      motivo: 'reenvio',
+    });
   }
 
   /**
@@ -383,10 +440,25 @@ export class AuthService {
     });
 
     if (error || !data.user) {
+      // 2026-12-03: cuenta del registro sin confirmar. Supabase solo lo dice
+      // tras validar la clave, así que no cuenta como intento fallido.
+      if (esErrorCorreoSinConfirmar(error) && usuarioPrevio?.activo) {
+        await AuthService.reenviarConfirmacion(usuarioPrevio);
+        return { success: false, error: MENSAJE_CORREO_SIN_CONFIRMAR };
+      }
       if (usuarioPrevio) {
         await AuthService.registrarIntentoFallido(admin, usuarioPrevio);
       }
       return { success: false, error: MENSAJE_LOGIN_FALLIDO };
+    }
+
+    // Por si el proyecto de Supabase deja entrar sin confirmar: se exige igual.
+    if (!data.user.email_confirmed_at) {
+      await supabase.auth.signOut();
+      if (usuarioPrevio?.activo !== false) {
+        await AuthService.reenviarConfirmacion(usuarioPrevio ?? { email: cleanEmail });
+      }
+      return { success: false, error: MENSAJE_CORREO_SIN_CONFIRMAR };
     }
 
     // 3. Perfil del usuario autenticado. El estado de la cuenta solo se revela

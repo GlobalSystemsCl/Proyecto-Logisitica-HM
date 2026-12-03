@@ -24,14 +24,18 @@ export function mensajeCuentaDesactivada(): string {
 
 /**
  * Mensaje al terminar el registro (fase F, R17). La cuenta queda activa como
- * ejecutivo; si el rol o la sucursal no corresponden, el administrador los cambia.
+ * ejecutivo, pero debe confirmar el correo antes de ingresar (2026-12-03); si el
+ * rol o la sucursal no corresponden, el administrador los cambia.
  */
-export function mensajeRegistroActivo(sucursal: string | null): string {
-  const email = getSoporteEmail();
+/** Administrador a quien escribir si el rol o la sucursal del registro no corresponden. */
+export const CORREO_ADMIN_REGISTRO = 'jcarvajal@hmotores.cl';
+
+export function mensajeRegistroPorConfirmar(sucursal: string | null, correo: string): string {
   const donde = sucursal ? ` en la sucursal ${sucursal}` : '';
-  const contacto = email ? `escribe al administrador a ${email}` : 'contacta al administrador';
+  const contacto = `envía un correo al administrador a ${CORREO_ADMIN_REGISTRO}`;
   return (
-    `Tu cuenta está activa con el perfil Ejecutivo (vendedor)${donde} y ya puedes ingresar. ` +
+    `Tu cuenta quedó creada con el perfil Ejecutivo (vendedor)${donde}. ` +
+    `Te enviamos un correo a ${correo}: abre el enlace para confirmarlo antes de ingresar. ` +
     `Si este no es tu rol o tu sucursal, ${contacto}.`
   );
 }

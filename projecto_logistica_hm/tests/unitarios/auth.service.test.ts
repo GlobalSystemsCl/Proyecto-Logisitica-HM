@@ -9,7 +9,8 @@ vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => admin }));
 vi.mock('@/lib/supabase/server', () => ({ createClient: async () => server }));
 
 const enviarCorreo = vi.fn(async () => ({ success: true }));
-vi.mock('@/services/email.service', () => ({ EmailService: { enviarCorreo } }));
+const enviarConfirmacionCuenta = vi.fn<(...a: unknown[]) => Promise<{ success: boolean }>>(async () => ({ success: true }));
+vi.mock('@/services/email.service', () => ({ EmailService: { enviarCorreo, enviarConfirmacionCuenta } }));
 
 const {
   AuthService,
@@ -17,6 +18,7 @@ const {
   MENSAJE_PENDIENTE_APROBACION,
 } = await import('@/services/auth.service');
 const { mensajeCuentaDesactivada } = await import('@/lib/soporte');
+const { MENSAJE_CORREO_SIN_CONFIRMAR } = await import('@/lib/confirmacionCorreo');
 
 const ADMIN_PRINCIPAL = 'principal@empresa.test';
 const CLAVE_VALIDA = 'Secreto2026x';
@@ -210,6 +212,80 @@ describe('AuthService', () => {
       const upsert = admin.callsTo('usuario').find((c) => c[0] === 'upsert');
       expect(upsert?.[1]).toMatchObject({ rol: 'ejecutivo' });
     });
+
+    it('should_resend_confirmation_without_counting_attempt_when_email_is_not_confirmed', async () => {
+      admin.results.usuario = [fila(perfil())];
+      server.auth.signInWithPassword.mockResolvedValue({
+        data: { user: null },
+        error: { message: 'Email not confirmed', code: 'email_not_confirmed' },
+      });
+
+      const res = await AuthService.signIn('user@test.com', 'pass');
+
+      expect(res).toEqual({ success: false, error: MENSAJE_CORREO_SIN_CONFIRMAR });
+      expect(admin.rpc).not.toHaveBeenCalled();
+      expect(admin.auth.admin.generateLink).toHaveBeenCalledWith({ type: 'magiclink', email: 'user@test.com' });
+      expect(enviarConfirmacionCuenta).toHaveBeenCalledWith(
+        expect.objectContaining({ toEmail: 'user@test.com', recipientName: 'Juan Pérez', motivo: 'reenvio' })
+      );
+    });
+
+    it('should_sign_out_and_resend_when_auth_lets_unconfirmed_user_in', async () => {
+      admin.results.usuario = [fila(perfil())];
+      server.auth.signInWithPassword.mockResolvedValue({ data: { user: authUser({ email_confirmed_at: null }) }, error: null });
+
+      const res = await AuthService.signIn('user@test.com', 'pass');
+
+      expect(res).toEqual({ success: false, error: MENSAJE_CORREO_SIN_CONFIRMAR });
+      expect(server.auth.signOut).toHaveBeenCalled();
+      expect(enviarConfirmacionCuenta).toHaveBeenCalledWith(expect.objectContaining({ motivo: 'reenvio' }));
+      expect(admin.callsTo('usuario').some((c) => c[0] === 'update')).toBe(false);
+    });
+
+    it('should_not_resend_confirmation_to_deactivated_account', async () => {
+      admin.results.usuario = [fila(perfil({ activo: false }))];
+      server.auth.signInWithPassword.mockResolvedValue({
+        data: { user: null },
+        error: { message: 'Email not confirmed', code: 'email_not_confirmed' },
+      });
+
+      const res = await AuthService.signIn('user@test.com', 'pass');
+
+      expect(res).toEqual({ success: false, error: MENSAJE_LOGIN_FALLIDO });
+      expect(enviarConfirmacionCuenta).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('generarEnlaceConfirmacion', () => {
+    beforeEach(() => {
+      vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://app.test');
+    });
+
+    it('should_fall_back_to_magiclink_when_signup_link_fails', async () => {
+      admin.auth.admin.generateLink
+        .mockResolvedValueOnce({ data: null, error: { message: 'User already registered' } })
+        .mockResolvedValueOnce({ data: { properties: { hashed_token: 'h-2', verification_type: 'magiclink' } }, error: null });
+
+      const enlace = await AuthService.generarEnlaceConfirmacion('user@test.com', CLAVE_VALIDA);
+
+      expect(admin.auth.admin.generateLink).toHaveBeenNthCalledWith(2, { type: 'magiclink', email: 'user@test.com' });
+      expect(enlace).toBe('https://app.test/auth/callback?token_hash=h-2&type=magiclink&next=%2Fdashboard');
+    });
+
+    it('should_use_requested_type_when_supabase_returns_unknown_verification_type', async () => {
+      admin.auth.admin.generateLink.mockResolvedValue({ data: { properties: { hashed_token: 'h-3', verification_type: 'recovery' } }, error: null });
+
+      const enlace = await AuthService.generarEnlaceConfirmacion('user@test.com');
+
+      expect(enlace).toContain('type=magiclink');
+    });
+
+    it('should_return_null_when_no_link_can_be_generated', async () => {
+      admin.auth.admin.generateLink.mockResolvedValue({ data: null, error: { message: 'boom' } });
+
+      expect(await AuthService.generarEnlaceConfirmacion('user@test.com', CLAVE_VALIDA)).toBeNull();
+      expect(admin.auth.admin.generateLink).toHaveBeenCalledTimes(2);
+    });
   });
 
   describe('register', () => {
@@ -281,7 +357,7 @@ describe('AuthService', () => {
       admin.results.usuario = [{ data: null, error: null }];
       admin.auth.admin.createUser.mockResolvedValue({ data: { user: authUser() }, error: null });
       const res = await AuthService.register(datos());
-      expect(res).toEqual({ success: true, usuarioId: authUser().id, sucursalNombre: null });
+      expect(res).toMatchObject({ success: true, usuarioId: authUser().id, sucursalNombre: null });
       const upsert = admin.callsTo('usuario').find((c) => c[0] === 'upsert');
       expect(upsert?.[1]).toMatchObject({
         email: 'user@test.com',
@@ -357,13 +433,22 @@ describe('AuthService', () => {
       expect(admin.auth.admin.createUser).not.toHaveBeenCalled();
     });
 
-    it('should_create_confirmed_account_without_sending_signup_email', async () => {
+    it('should_create_unconfirmed_account_and_return_confirmation_link', async () => {
+      vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://app.test');
       admin.results.usuario = [{ data: null, error: null }];
       admin.auth.admin.createUser.mockResolvedValue({ data: { user: authUser() }, error: null });
-      await AuthService.register(datos());
+      admin.auth.admin.generateLink.mockResolvedValue({
+        data: { properties: { hashed_token: 'h-1', verification_type: 'signup' } },
+        error: null,
+      });
+
+      const res = await AuthService.register(datos());
+
       expect(admin.auth.admin.createUser).toHaveBeenCalledWith(
-        expect.objectContaining({ email: 'user@test.com', email_confirm: true })
+        expect.objectContaining({ email: 'user@test.com', email_confirm: false })
       );
+      expect(admin.auth.admin.generateLink).toHaveBeenCalledWith({ type: 'signup', email: 'user@test.com', password: CLAVE_VALIDA });
+      expect(res.enlaceConfirmacion).toBe('https://app.test/auth/callback?token_hash=h-1&type=signup&next=%2Fdashboard');
       // signUp disparaba el correo de confirmación de Supabase (límite por hora).
       expect(server.auth.signUp).not.toHaveBeenCalled();
       expect(admin.auth.admin.updateUserById).not.toHaveBeenCalled();

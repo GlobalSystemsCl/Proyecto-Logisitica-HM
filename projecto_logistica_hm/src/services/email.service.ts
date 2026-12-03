@@ -1,5 +1,6 @@
 import { getAppUrl } from '@/lib/env';
 import { renderLayoutCorreo, renderTextoPlano, type LayoutCorreo } from '@/lib/plantillaCorreo';
+import { VIGENCIA_ENLACE } from '@/lib/recuperacionClave';
 
 export interface SendCredentialsParams {
   toEmail: string;
@@ -72,6 +73,74 @@ export function layoutCredenciales(params: SendCredentialsParams, appUrl: string
   };
 }
 
+export const ASUNTO_CONFIRMAR_CUENTA = '[H.Motores] Bienvenida: confirma tu cuenta';
+export const ASUNTO_REENVIO_CONFIRMACION = '[H.Motores] Confirma tu correo';
+
+export interface DatosConfirmacionCuenta {
+  toEmail: string;
+  recipientName: string;
+  /** Enlace de confirmación; `null` si no se pudo generar (se pide al ingresar). */
+  enlace: string | null;
+  /** `registro`: bienvenida + confirmación. `reenvio`: otro enlace al intentar ingresar sin confirmar. */
+  motivo: 'registro' | 'reenvio';
+  /** Nombre de la sucursal que eligió al registrarse. */
+  sucursal?: string | null;
+  /** Correo de soporte (`NEXT_PUBLIC_SOPORTE_EMAIL`), si está configurado. */
+  soporteEmail?: string | null;
+}
+
+/**
+ * Correo de bienvenida y confirmación de la cuenta del registro (2026-12-03):
+ * la cuenta queda como Ejecutivo y no puede ingresar hasta abrir el enlace.
+ * Al reenviarlo (ingreso sin confirmar) va solo la confirmación. Función pura:
+ * el escape lo hace la plantilla.
+ */
+export function layoutConfirmacionCuenta(d: DatosConfirmacionCuenta, appUrl: string): LayoutCorreo {
+  const loginUrl = `${appUrl.replace(/\/+$/, '')}/login`;
+  const contacto = d.soporteEmail ? `escribe al administrador a ${d.soporteEmail}` : 'contacta al administrador';
+  const boton = d.enlace
+    ? { texto: 'Confirmar mi correo', url: d.enlace }
+    : { texto: 'Ingresar a la plataforma', url: loginUrl };
+  const notaEnlace = d.enlace
+    ? `El enlace vence en ${VIGENCIA_ENLACE} y se puede usar una sola vez. Si vence, ingresa con tu correo y contraseña y te enviaremos otro.`
+    : 'Ingresa con tu correo y contraseña y te enviaremos el enlace de confirmación.';
+
+  if (d.motivo === 'reenvio') {
+    return {
+      asunto: ASUNTO_REENVIO_CONFIRMACION,
+      vistaPrevia: 'Confirma tu correo para ingresar a la plataforma.',
+      etiqueta: { texto: 'Confirmación pendiente', tono: 'aviso' },
+      titulo: 'Confirma tu correo',
+      nombre: d.recipientName,
+      parrafos: ['Intentaste ingresar, pero tu correo aún no está confirmado. Haz clic en el botón para confirmarlo y entrar.'],
+      boton,
+      notas: [notaEnlace, 'Si no fuiste tú, ignora este correo.'],
+      appUrl,
+    };
+  }
+
+  return {
+    asunto: ASUNTO_CONFIRMAR_CUENTA,
+    vistaPrevia: 'Confirma tu correo para empezar a usar el Sistema de Logística HMotores.',
+    etiqueta: { texto: 'Cuenta creada', tono: 'exito' },
+    titulo: 'Te damos la bienvenida',
+    nombre: d.recipientName,
+    parrafos: [
+      'Se creó tu cuenta en la plataforma de gestión y traslado de vehículos de HMotores. Para ingresar, primero confirma que este correo es tuyo.',
+    ],
+    detalles: [
+      ['Correo', d.toEmail],
+      ['Rol', ETIQUETA_ROL.ejecutivo],
+      ['Sucursal', d.sucursal || 'Sin sucursal'],
+    ],
+    detallesMonoespaciados: ['Correo'],
+    aviso: { texto: `Si tu rol o tu sucursal no corresponden, ${contacto}.`, tono: 'info' },
+    boton,
+    notas: [notaEnlace, 'Si no creaste esta cuenta, ignora este correo.'],
+    appUrl,
+  };
+}
+
 export class EmailService {
   private static readonly BREVO_API_URL = 'https://api.brevo.com/v3/smtp/email';
 
@@ -122,6 +191,20 @@ export class EmailService {
       console.error('❌ Excepción en EmailService:', err);
       return { success: false, error: 'Error al conectar con la API de Brevo' };
     }
+  }
+
+  /** Correo de bienvenida y confirmación (o su reenvío). Nunca lanza. */
+  static async enviarConfirmacionCuenta(datos: DatosConfirmacionCuenta): Promise<ResultadoEnvio> {
+    const layout = layoutConfirmacionCuenta(datos, getAppUrl());
+    const resultado = await this.enviarCorreo({
+      toEmail: datos.toEmail,
+      toName: datos.recipientName,
+      asunto: layout.asunto,
+      html: renderLayoutCorreo(layout),
+      texto: renderTextoPlano(layout),
+    });
+    if (!resultado.success) console.error('[registro] No se pudo enviar el correo de confirmación:', resultado.error);
+    return resultado;
   }
 
   /**

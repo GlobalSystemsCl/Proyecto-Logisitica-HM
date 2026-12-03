@@ -2,6 +2,8 @@ import { type EmailOtpType } from '@supabase/supabase-js';
 import { type NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { destinoCallbackSeguro } from '@/lib/redireccion';
+import { createAdminClient } from '@/lib/supabase/admin';
+import { esTipoConfirmacion } from '@/lib/confirmacionCorreo';
 
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
@@ -21,12 +23,20 @@ export async function GET(request: NextRequest) {
 
   // 1. Si viene con token_hash (enlaces de invitación y recuperación estándar)
   if (token_hash && type) {
-    const { error } = await supabase.auth.verifyOtp({
+    const { data, error } = await supabase.auth.verifyOtp({
       type,
       token_hash,
     });
 
     if (!error) {
+      // 2026-12-03: el enlace llegó al correo, así que el correo es suyo. Si
+      // Supabase no lo confirmó al verificar (según el tipo de enlace), se
+      // confirma aquí; si no, el login lo seguiría rechazando.
+      const user = data.user;
+      if (user && !user.email_confirmed_at) {
+        const { error: confirmError } = await createAdminClient().auth.admin.updateUserById(user.id, { email_confirm: true });
+        if (confirmError) console.error('No se pudo confirmar el correo tras verificar el enlace:', confirmError.message);
+      }
       return NextResponse.redirect(redirectTo);
     }
     console.error('Error en verifyOtp:', error.message);
@@ -44,6 +54,6 @@ export async function GET(request: NextRequest) {
   // Si falló o el token expiró, redirigir a login con aviso claro
   const loginUrl = request.nextUrl.clone();
   loginUrl.pathname = '/login';
-  loginUrl.search = '?error=enlace_expirado';
+  loginUrl.search = esTipoConfirmacion(type) ? '?error=confirmacion_expirada' : '?error=enlace_expirado';
   return NextResponse.redirect(loginUrl);
 }

@@ -66,6 +66,7 @@ Convenciones de test (ver `tests/plan_maestro_testing.md`):
 
 - Toda creación de cuentas valida el dominio con `validarDominioCorreo` (`src/lib/dominios.ts`, variable `DOMINIOS_CORREO_PERMITIDOS`). El login nunca se restringe por dominio.
 - El registro crea la cuenta **activa** como ejecutivo (decisión del 2026-11-03): no volver a dejarla pendiente de aprobación. El administrador solo corrige rol o sucursal.
+- Confirmación del correo (2026-12-03): el registro crea la cuenta **sin confirmar** y envía con Brevo un solo correo de bienvenida + enlace (`EmailService.enviarConfirmacionCuenta`, `lib/confirmacionCorreo.ts`). Sin confirmar no ingresa: `signIn` lo rechaza y reenvía otro enlace; el callback confirma el correo al verificar el enlace. Las cuentas que crea el administrador nacen confirmadas.
 - El administrador solo recibe la notificación `NUEVO_USUARIO` (campana, sin correo); no agregarlo a los destinatarios del flujo de solicitudes.
 - Los correos de Auth (recuperación de clave) se envían con Brevo usando `auth.admin.generateLink` y un enlace `token_hash` al callback. No usar `resetPasswordForEmail`: el SMTP por defecto de Supabase no entrega a los usuarios.
 - Un usuario de Logística con solicitudes o traslados sin cerrar no pierde el rol ni se desactiva sin traspasarlos: `updateUser(..., { traspasarA })` (QA #25). Los estados que cuentan son los de `lib/ausencias.ts`.

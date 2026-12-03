@@ -4,7 +4,8 @@ import { AuthService } from '@/services/auth.service';
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { validarCampoTexto, validarEmailFormato, validarPassword } from '@/lib/validaciones';
-import { mensajeRegistroActivo } from '@/lib/soporte';
+import { CORREO_ADMIN_REGISTRO, mensajeRegistroPorConfirmar } from '@/lib/soporte';
+import { EmailService } from '@/services/email.service';
 import { enSegundoPlano } from '@/lib/segundoPlano';
 import { NotificacionService } from '@/services/notificacion.service';
 
@@ -98,18 +99,32 @@ export async function registerAction(
 
   // Fase F: aviso en la campana de los administradores (sin correo).
   const usuarioId = result.usuarioId;
+  const nombreCompleto = `${nombre.trim()} ${apellido.trim()}`;
+  const emailLimpio = email.trim().toLowerCase();
   if (usuarioId) {
     enSegundoPlano(() =>
       NotificacionService.notificarNuevoUsuario({
         id: usuarioId,
-        nombre: `${nombre.trim()} ${apellido.trim()}`,
-        email: email.trim().toLowerCase(),
+        nombre: nombreCompleto,
+        email: emailLimpio,
         sucursal: result.sucursalNombre ?? null,
       })
     );
   }
+  // Bienvenida + enlace para confirmar el correo (2026-12-03): sin confirmarlo
+  // no puede ingresar.
+  enSegundoPlano(() =>
+    EmailService.enviarConfirmacionCuenta({
+      toEmail: emailLimpio,
+      recipientName: nombreCompleto,
+      enlace: result.enlaceConfirmacion ?? null,
+      motivo: 'registro',
+      sucursal: result.sucursalNombre ?? null,
+      soporteEmail: CORREO_ADMIN_REGISTRO,
+    })
+  );
 
-  return { success: true, message: mensajeRegistroActivo(result.sucursalNombre ?? null) };
+  return { success: true, message: mensajeRegistroPorConfirmar(result.sucursalNombre ?? null, emailLimpio) };
 }
 
 export async function loginAction(prevState: unknown, formData: FormData) {

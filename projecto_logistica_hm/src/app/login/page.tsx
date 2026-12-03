@@ -6,6 +6,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { loginAction } from '@/app/actions/auth.actions';
 import { mensajeCuentaDesactivada } from '@/lib/soporte';
+import { MENSAJE_CONFIRMACION_EXPIRADA } from '@/lib/confirmacionCorreo';
 import { Lock, Mail, Eye, EyeOff, AlertCircle, ArrowRight, UserPlus } from 'lucide-react';
 
 function LoginForm() {
@@ -19,6 +20,8 @@ function LoginForm() {
   const err = searchParams.get('error');
   if (err === 'enlace_expirado' || err === 'auth_callback_failed') {
     paramError = 'El enlace ha expirado o ya fue utilizado. Pide uno nuevo en "¿Olvidaste tu contraseña?".';
+  } else if (err === 'confirmacion_expirada') {
+    paramError = MENSAJE_CONFIRMACION_EXPIRADA;
   } else if (err === 'account_deactivated') {
     paramError = mensajeCuentaDesactivada();
   } else if (err === 'unauthorized') {
