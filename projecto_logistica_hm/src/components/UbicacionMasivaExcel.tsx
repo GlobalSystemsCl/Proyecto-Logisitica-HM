@@ -15,7 +15,7 @@ import {
 } from '@/lib/plantillaUbicacion';
 
 interface Props {
-  vehiculos: Array<{ chasis: string; ubicacion: number | null; estado_disponibilidad: string; en_transito_hacia?: string | null }>;
+  vehiculos: Array<{ chasis: string; marca?: string | null; modelo?: string | null; ubicacion: number | null; estado_disponibilidad: string; en_transito_hacia?: string | null }>;
   sucursales: SucursalPlantilla[];
 }
 
@@ -137,8 +137,8 @@ export default function UbicacionMasivaExcel({ vehiculos, sucursales }: Props) {
               <section className="space-y-2">
                 <p className="font-semibold text-neutral-900">1. Descarga la plantilla</p>
                 <p className="text-neutral-600">
-                  Trae los <strong>{sinUbicacion.length}</strong> vehículo(s) sin ubicación, con su VIN. En la columna Ubicación
-                  elige la sucursal de la lista; deja vacía la fila de los que no quieras cambiar.
+                  Trae los <strong>{sinUbicacion.length}</strong> vehículo(s) sin ubicación, con su VIN, marca y modelo. En la columna ID Sucursal
+                  elige el ID de la sucursal (la hoja Sucursales muestra sus nombres); deja vacía la fila de los que no quieras cambiar.
                 </p>
                 <button
                   type="button"

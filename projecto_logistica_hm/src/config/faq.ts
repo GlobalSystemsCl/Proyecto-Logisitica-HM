@@ -429,7 +429,7 @@ export const PREGUNTAS_FAQ: readonly PreguntaFaq[] = [
     roles: GESTION_INVENTARIO,
     pregunta: '¿Puedo asignar ubicaciones con un Excel?',
     respuesta:
-      'Sí: usa "Ubicación por Excel". Descarga la plantilla, que trae los vehículos sin ubicación con su VIN; en la columna Ubicación elige la sucursal de la lista (deja vacía la fila de los que no quieras cambiar) y vuelve a subir el archivo. Solo se actualizan los vehículos del archivo que tengan ubicación, buscados por su VIN, con las mismas reglas que "Asignar": no se mueven los reservados, entregados ni en traslado. Al terminar ves cuántos cambiaron y el motivo de cada fila que no se actualizó. Cada cambio queda en el historial.',
+      'Sí: usa "Ubicación por Excel". Descarga la plantilla, que trae los vehículos sin ubicación con las columnas VIN, ID Sucursal, Marca y Modelo; en la columna ID Sucursal elige el ID de la sucursal de la lista (la hoja "Sucursales" muestra el nombre de cada ID) (deja vacía la fila de los que no quieras cambiar) y vuelve a subir el archivo. Solo se actualizan los vehículos del archivo que tengan ubicación, buscados por su VIN, con las mismas reglas que "Asignar": no se mueven los reservados, entregados ni en traslado. Al terminar ves cuántos cambiaron y el motivo de cada fila que no se actualizó. Cada cambio queda en el historial.',
   },
   {
     vista: 'inventario',

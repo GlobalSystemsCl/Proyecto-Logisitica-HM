@@ -12,7 +12,7 @@ import {
   HOJA_SUCURSALES,
   leerPlantillaUbicacion,
   MAX_FILAS_PLANTILLA_UBICACION,
-  opcionUbicacion,
+  opcionesSucursalPlantilla,
   rangoListaUbicacion,
   resumenCargaUbicaciones,
   sucursalPorCodigo,
@@ -46,13 +46,17 @@ describe('vehiculosParaPlantillaUbicacion', () => {
   });
 });
 
-describe('opcionUbicacion', () => {
-  it('should_join_visible_code_and_name', () => {
-    expect(opcionUbicacion({ id: 409, codigo: '119B', nombre: 'ACOPIO LONQUÉN' })).toBe('119B · ACOPIO LONQUÉN');
+describe('opcionesSucursalPlantilla', () => {
+  it('should_list_active_branches_with_visible_code_as_id', () => {
+    expect(opcionesSucursalPlantilla(SUCURSALES)).toEqual([
+      { id: '101', nombre: '15 NORTE' },
+      { id: '119A', nombre: 'LONQUÉN' },
+      { id: '119B', nombre: 'ACOPIO LONQUÉN' },
+    ]);
   });
 
-  it('should_use_only_code_when_name_is_empty', () => {
-    expect(opcionUbicacion({ id: 7, nombre: null })).toBe('7');
+  it('should_use_branch_id_and_empty_name_when_code_and_name_are_missing', () => {
+    expect(opcionesSucursalPlantilla([{ id: 7, nombre: null }])).toEqual([{ id: '7', nombre: '' }]);
   });
 });
 
@@ -104,7 +108,15 @@ describe('leerPlantillaUbicacion', () => {
   });
 
   it('should_fail_when_columns_are_missing', () => {
-    expect(leerPlantillaUbicacion([['Marca', 'Modelo'], ['HY', 'X']]).error).toMatch(/VIN y Ubicación/);
+    expect(leerPlantillaUbicacion([['Marca', 'Modelo'], ['HY', 'X']]).error).toMatch(/VIN e ID Sucursal/);
+  });
+
+  it('should_read_new_template_columns_ignoring_brand_and_model', () => {
+    const res = leerPlantillaUbicacion([
+      ['VIN', 'ID Sucursal', 'Marca', 'Modelo'],
+      [VIN_A, '119B · ACOPIO LONQUÉN', 'HYUNDAI', 'TUCSON'],
+    ]);
+    expect(res.filas).toEqual([{ fila: 2, vin: VIN_A, ubicacion: '119B · ACOPIO LONQUÉN' }]);
   });
 
   it('should_fail_when_file_has_no_vehicles', () => {
@@ -167,17 +179,23 @@ describe('resumenCargaUbicaciones', () => {
 });
 
 describe('crearPlantillaUbicaciones', () => {
-  it('should_build_vin_sheet_with_dropdown_of_active_branches', async () => {
-    const libro = await crearPlantillaUbicaciones([{ chasis: VIN_A }, { chasis: VIN_B }], SUCURSALES);
+  it('should_build_vin_branch_brand_model_sheet_with_dropdown_of_active_branches', async () => {
+    const libro = await crearPlantillaUbicaciones(
+      [{ chasis: VIN_A, marca: 'HYUNDAI', modelo: 'TUCSON' }, { chasis: VIN_B }],
+      SUCURSALES
+    );
 
     const hoja = libro.getWorksheet(HOJA_PLANTILLA)!;
-    expect(hoja.getCell('A1').value).toBe('VIN');
-    expect(hoja.getCell('B1').value).toBe('Ubicación');
+    expect(hoja.getRow(1).values).toEqual([undefined, 'VIN', 'ID Sucursal', 'Marca', 'Modelo']);
+    expect(hoja.getCell('C2').value).toBe('HYUNDAI');
+    expect(hoja.getCell('D2').value).toBe('TUCSON');
     expect(hoja.getCell('A3').value).toBe(VIN_B);
 
     const opciones = libro.getWorksheet(HOJA_SUCURSALES)!;
-    expect(opciones.getCell('A2').value).toBe('101 · 15 NORTE');
-    expect(opciones.getCell('A4').value).toBe('119B · ACOPIO LONQUÉN');
+    expect(opciones.getRow(1).values).toEqual([undefined, 'ID Sucursal', 'Nombre']);
+    expect(opciones.getCell('A2').value).toBe('101');
+    expect(opciones.getCell('A4').value).toBe('119B');
+    expect(opciones.getCell('B4').value).toBe('ACOPIO LONQUÉN');
     expect(opciones.getCell('A5').value).toBeNull();
   });
 

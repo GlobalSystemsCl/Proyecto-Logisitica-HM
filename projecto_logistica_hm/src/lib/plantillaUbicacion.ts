@@ -7,20 +7,23 @@ import { esSeleccionableParaMover } from '@/lib/ubicacionMasiva';
 
 /**
  * Cambio de ubicación masivo con Excel (2026-11-23). Se descarga una
- * plantilla con los vehículos sin ubicación (solo VIN y Ubicación), se
- * completa la columna Ubicación y se vuelve a subir: solo se actualizan los
- * vehículos de las filas con ubicación, buscados por su VIN.
+ * plantilla con los vehículos sin ubicación (VIN, ID Sucursal, Marca y Modelo,
+ * en ese orden, desde el 2026-12-04), se completa la columna ID Sucursal y se
+ * vuelve a subir: solo se actualizan los vehículos de las filas con sucursal,
+ * buscados por su VIN. Marca y Modelo son de referencia: al subir se ignoran.
  */
 
 export const COLUMNA_VIN = 'VIN';
-export const COLUMNA_UBICACION = 'Ubicación';
+export const COLUMNA_UBICACION = 'ID Sucursal';
+export const COLUMNA_MARCA = 'Marca';
+export const COLUMNA_MODELO = 'Modelo';
 export const HOJA_PLANTILLA = 'Ubicaciones';
 export const HOJA_SUCURSALES = 'Sucursales';
 /** Filas que se aceptan por carga (el inventario completo cabe de sobra). */
 export const MAX_FILAS_PLANTILLA_UBICACION = 3000;
 
 const ALIAS_VIN = ['vin', 'chasis', 'n° chasis', 'nro chasis'];
-const ALIAS_UBICACION = ['ubicacion', 'sucursal'];
+const ALIAS_UBICACION = ['id sucursal', 'id de sucursal', 'id sucursales', 'id', 'ubicacion', 'sucursal'];
 
 export interface SucursalPlantilla {
   id: number;
@@ -59,14 +62,17 @@ export function vehiculosParaPlantillaUbicacion<
     .sort((a, b) => a.chasis.localeCompare(b.chasis));
 }
 
-/** Texto de cada opción de la lista desplegable: "120B · TORQUEMADA ACOPIO". */
-export function opcionUbicacion(s: SucursalPlantilla): string {
-  const nombre = (s.nombre ?? '').trim();
-  return nombre ? `${codigoVisibleSucursal(s)} · ${nombre}` : codigoVisibleSucursal(s);
+/**
+ * Filas de la hoja "Sucursales": las activas, con su ID (el código visible:
+ * "101", "120B"), que es lo que ofrece la lista desplegable, y su nombre de referencia.
+ */
+export function opcionesSucursalPlantilla(sucursales: SucursalPlantilla[]): Array<{ id: string; nombre: string }> {
+  return sucursales.filter(esSucursalActiva).map((s) => ({ id: codigoVisibleSucursal(s), nombre: (s.nombre ?? '').trim() }));
 }
 
 /**
- * Código de sucursal al inicio de la celda: "120B · TORQUEMADA…" → "120B",
+ * Código de sucursal al inicio de la celda: "120B" → "120B", "120B · TORQUEMADA…"
+ * (plantillas anteriores) → "120B",
  * "101" → "101". `null` si no empieza con un código.
  */
 export function codigoDesdeUbicacion(texto: string): string | null {
@@ -85,7 +91,7 @@ export function sucursalPorCodigo<T extends SucursalPlantilla>(sucursales: T[], 
 
 /**
  * Lee la hoja (filas como las entrega SheetJS con `header: 1`): busca las
- * columnas VIN y Ubicación en la primera fila.
+ * columnas VIN e ID Sucursal (o Ubicación, la plantilla anterior) en la primera fila.
  */
 export function leerPlantillaUbicacion(
   matriz: unknown[][],
@@ -94,7 +100,7 @@ export function leerPlantillaUbicacion(
   const iVin = encabezados.findIndex((h) => ALIAS_VIN.includes(h));
   const iUbicacion = encabezados.findIndex((h) => ALIAS_UBICACION.includes(h));
   if (iVin < 0 || iUbicacion < 0) {
-    return { error: 'El archivo debe tener las columnas VIN y Ubicación. Usa la plantilla descargada.' };
+    return { error: 'El archivo debe tener las columnas VIN e ID Sucursal. Usa la plantilla descargada.' };
   }
   const filas: FilaPlantillaUbicacion[] = [];
   matriz.slice(1).forEach((fila, i) => {
@@ -169,28 +175,38 @@ export function resumenCargaUbicaciones(r: { movidos: number; noActualizados: nu
 }
 
 /**
- * Plantilla: hoja "Ubicaciones" (VIN y Ubicación, con lista desplegable de
- * sucursales activas) y hoja "Sucursales" con esas opciones. Sin encabezado
+ * Plantilla: hoja "Ubicaciones" (VIN, ID Sucursal con lista desplegable de
+ * sucursales activas, solo el ID, Marca y Modelo) y hoja "Sucursales" con
+ * el ID y el nombre de cada opción. Sin encabezado
  * de exportación: se vuelve a subir tal cual.
  */
 export async function crearPlantillaUbicaciones(
-  vehiculos: Array<{ chasis: string }>,
+  vehiculos: Array<{ chasis: string; marca?: string | null; modelo?: string | null }>,
   sucursales: SucursalPlantilla[],
 ): Promise<Workbook> {
-  const opciones = sucursales.filter(esSucursalActiva).map(opcionUbicacion);
+  const opciones = opcionesSucursalPlantilla(sucursales);
   const libro = await crearLibroExcel(
     [
       {
         nombre: HOJA_PLANTILLA,
-        filas: vehiculos.map((v) => ({ [COLUMNA_VIN]: v.chasis, [COLUMNA_UBICACION]: '' })),
-        encabezados: [COLUMNA_VIN, COLUMNA_UBICACION],
+        filas: vehiculos.map((v) => ({
+          [COLUMNA_VIN]: v.chasis,
+          [COLUMNA_UBICACION]: '',
+          [COLUMNA_MARCA]: v.marca ?? '',
+          [COLUMNA_MODELO]: v.modelo ?? '',
+        })),
+        encabezados: [COLUMNA_VIN, COLUMNA_UBICACION, COLUMNA_MARCA, COLUMNA_MODELO],
       },
-      { nombre: HOJA_SUCURSALES, filas: opciones.map((o) => ({ [COLUMNA_UBICACION]: o })), encabezados: [COLUMNA_UBICACION] },
+      {
+        nombre: HOJA_SUCURSALES,
+        filas: opciones.map((o) => ({ [COLUMNA_UBICACION]: o.id, Nombre: o.nombre })),
+        encabezados: [COLUMNA_UBICACION, 'Nombre'],
+      },
     ],
     null,
   );
   const hoja = libro.getWorksheet(HOJA_PLANTILLA)!;
-  hoja.getColumn(2).width = Math.max(30, ...opciones.map((o) => o.length + 2));
+  hoja.getColumn(2).width = 14;
   if (opciones.length > 0 && vehiculos.length > 0) {
     // Una sola regla para toda la columna. Celda por celda, ExcelJS ordena las
     // direcciones como texto ("B10" antes que "B2") y escribe rangos que se
@@ -212,7 +228,7 @@ interface HojaConValidaciones {
   dataValidations: { add(rango: string, validacion: DataValidation): void; model: Record<string, DataValidation> };
 }
 
-/** Celdas de la columna Ubicación con lista desplegable: "B2:B<última fila>". */
+/** Celdas de la columna ID Sucursal con lista desplegable: "B2:B<última fila>". */
 export function rangoListaUbicacion(totalVehiculos: number): string {
   return `B2:B${totalVehiculos + 1}`;
 }
