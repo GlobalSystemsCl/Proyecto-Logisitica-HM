@@ -61,6 +61,7 @@ Convenciones de test (ver `tests/plan_maestro_testing.md`):
 
 - `public.transportista` es la **empresa** de transporte (nombre y RUT); sus camiones están en `camion`. Las patentes se guardan con `normalizarPatente` y se muestran con `formatearPatente` (`lib/patente.ts`). Empresas y camiones no se borran: se desactivan.
 - Programar, reprogramar y crear traslados reciben `AsignacionTransporte` (patente + transportista) y el servidor la resuelve con `TransportistaService.resolverTransporte`; no recibir `transportista_id` directo desde la UI.
+- Traslados internos (2026-12-04): el formulario usa `SelectorTransporteEmpresa` (empresa por RUT → camión de esa empresa → conductor opcional de `conductoresDeEmpresa`) y el conductor es opcional (`{ conductorOpcional: true }` en `resolverTransporte` y `errorAsignacionTransporte`). Programar y reprogramar solicitudes siguen con `SelectorCamion` y conductor obligatorio.
 
 ## Cuentas
 

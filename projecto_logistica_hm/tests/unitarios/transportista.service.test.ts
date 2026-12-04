@@ -207,6 +207,13 @@ describe('TransportistaService.resolverTransporte', () => {
     });
   });
 
+  it('should_leave_driver_empty_when_optional_and_truck_has_no_habitual_driver', async () => {
+    admin.results.camion = [camion({ conductor_nombre: null })];
+    expect(
+      await TransportistaService.resolverTransporte({ patente: 'ABCD12', conductorNombre: null }, { conductorOpcional: true })
+    ).toEqual({ ok: true, datos: { transportista_id: 'e1', patente_camion: 'ABCD12', conductor_nombre: null } });
+  });
+
   it('should_reject_unknown_or_inactive_trucks', async () => {
     admin.results.camion = [fila(null), camion({ activo: false })];
     expect(await TransportistaService.resolverTransporte({ patente: 'ABCD12', conductorNombre: null })).toEqual({

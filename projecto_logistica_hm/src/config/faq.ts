@@ -328,6 +328,13 @@ export const PREGUNTAS_FAQ: readonly PreguntaFaq[] = [
   {
     vista: 'traslados',
     roles: OPERAN_TRASLADOS,
+    pregunta: '¿Cómo indico el transporte de un traslado interno?',
+    respuesta:
+      'En tres pasos: 1) busca la empresa de transporte por su RUT (o su nombre) y elígela; 2) elige el camión de esa empresa por su patente; 3) si quieres, elige el conductor en la lista, que muestra los conductores habituales de los camiones de esa empresa. El conductor es opcional. Si la empresa o la patente no están registradas, puedes registrarlas ahí mismo.',
+  },
+  {
+    vista: 'traslados',
+    roles: OPERAN_TRASLADOS,
     pregunta: '¿Puedo cancelar un traslado interno?',
     respuesta:
       'Solo cuando está en tránsito, y solo Logística (la asignada o la de la zona): con un motivo e indicando dónde queda el vehículo. Se avisa a todos los involucrados.',

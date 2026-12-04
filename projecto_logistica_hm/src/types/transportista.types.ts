@@ -44,5 +44,6 @@ export interface AsignacionTransporte {
 export interface DatosTransporte {
   transportista_id: string;
   patente_camion: string;
-  conductor_nombre: string;
+  /** Null solo en traslados internos, donde el conductor es opcional. */
+  conductor_nombre: string | null;
 }

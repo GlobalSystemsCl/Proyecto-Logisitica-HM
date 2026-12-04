@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   buscarCamion,
+  buscarEmpresasPorRut,
+  camionesDeEmpresa,
+  conductoresDeEmpresa,
   coincideEmpresa,
   coincideTransporte,
   empresasParaProgramar,
@@ -120,6 +123,11 @@ describe('errorAsignacionTransporte', () => {
     );
   });
 
+  it('should_allow_missing_driver_when_driver_is_optional', () => {
+    expect(errorAsignacionTransporte([empresa()], { patente: 'ABCD-12', conductorNombre: null }, { conductorOpcional: true })).toBeNull();
+    expect(errorAsignacionTransporte([empresa()], null, { conductorOpcional: true })).toBe('Indica la patente del camión.');
+  });
+
   it('should_return_null_when_assignment_is_complete', () => {
     expect(errorAsignacionTransporte([empresa()], { patente: 'abcd12', conductorNombre: 'Pedro' })).toBeNull();
   });
@@ -171,5 +179,59 @@ describe('filtrarCamiones', () => {
 
   it('should_stop_at_the_maximum', () => {
     expect(filtrarCamiones(empresas, '', 2)).toHaveLength(2);
+  });
+});
+
+describe('buscarEmpresasPorRut', () => {
+  const empresas = [empresa(), empresa({ id: 'e-2', nombre: 'Fletes Norte', rut: '12345678-5', camiones: [] })];
+
+  it('should_find_company_by_rut_with_or_without_dots_and_dash', () => {
+    expect(buscarEmpresasPorRut(empresas, '76.543.210-3').map((e) => e.id)).toEqual(['e-1']);
+    expect(buscarEmpresasPorRut(empresas, '12345').map((e) => e.id)).toEqual(['e-2']);
+  });
+
+  it('should_find_company_by_name_ignoring_case', () => {
+    expect(buscarEmpresasPorRut(empresas, 'fletes').map((e) => e.id)).toEqual(['e-2']);
+  });
+
+  it('should_return_nothing_when_search_is_empty_or_unmatched', () => {
+    expect(buscarEmpresasPorRut(empresas, '  ')).toEqual([]);
+    expect(buscarEmpresasPorRut(empresas, '99999999')).toEqual([]);
+  });
+});
+
+describe('camionesDeEmpresa', () => {
+  const e = empresa({
+    camiones: [
+      { id: 'c-1', patente: 'ABCD12', transportista_id: 'e-1', conductor_nombre: 'Pedro Soto', activo: true },
+      { id: 'c-2', patente: 'WXYZ98', transportista_id: 'e-1', conductor_nombre: null, activo: true },
+    ],
+  });
+
+  it('should_list_all_trucks_when_search_is_empty', () => {
+    expect(camionesDeEmpresa(e, '').map((c) => c.id)).toEqual(['c-1', 'c-2']);
+  });
+
+  it('should_filter_by_plate_with_or_without_dash', () => {
+    expect(camionesDeEmpresa(e, 'wx-yz').map((c) => c.id)).toEqual(['c-2']);
+    expect(camionesDeEmpresa(e, 'QQ')).toEqual([]);
+  });
+});
+
+describe('conductoresDeEmpresa', () => {
+  it('should_list_distinct_habitual_drivers_sorted', () => {
+    const e = empresa({
+      camiones: [
+        { id: 'c-1', patente: 'ABCD12', transportista_id: 'e-1', conductor_nombre: 'Pedro Soto', activo: true },
+        { id: 'c-2', patente: 'BCDE23', transportista_id: 'e-1', conductor_nombre: ' pedro  soto ', activo: true },
+        { id: 'c-3', patente: 'CDEF34', transportista_id: 'e-1', conductor_nombre: 'Ana Paz', activo: true },
+        { id: 'c-4', patente: 'DEFG45', transportista_id: 'e-1', conductor_nombre: null, activo: true },
+      ],
+    });
+    expect(conductoresDeEmpresa(e)).toEqual(['Ana Paz', 'Pedro Soto']);
+  });
+
+  it('should_return_empty_when_company_has_no_drivers', () => {
+    expect(conductoresDeEmpresa(empresa({ camiones: [] }))).toEqual([]);
   });
 });

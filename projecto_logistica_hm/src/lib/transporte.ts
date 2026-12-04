@@ -114,7 +114,9 @@ export function coincideTransporte(
  */
 export function errorAsignacionTransporte(
   empresas: EmpresaTransporte[],
-  valor: { patente: string; conductorNombre: string | null } | null
+  valor: { patente: string; conductorNombre: string | null } | null,
+  /** Traslados internos: el conductor no es obligatorio. */
+  opciones: { conductorOpcional?: boolean } = {}
 ): string | null {
   if (!valor?.patente.trim()) return 'Indica la patente del camión.';
   if (!buscarCamion(empresas, valor.patente)) {
@@ -122,6 +124,39 @@ export function errorAsignacionTransporte(
     if (validarPatente(valor.patente)) return 'Elige el camión de la lista: búscalo por patente, empresa o RUT.';
     return 'La patente no está registrada: regístrala con su empresa antes de continuar.';
   }
-  if (!valor.conductorNombre?.trim()) return 'Indica el nombre del transportista que maneja el camión.';
+  if (!opciones.conductorOpcional && !valor.conductorNombre?.trim()) return 'Indica el nombre del transportista que maneja el camión.';
   return null;
+}
+
+/**
+ * Empresas por RUT (con o sin puntos ni guion) o nombre, para el primer paso
+ * del selector de traslados internos. Sin texto, ninguna.
+ */
+export function buscarEmpresasPorRut(empresas: EmpresaTransporte[], busqueda: string, max = MAX_SUGERENCIAS_CAMION): EmpresaTransporte[] {
+  const texto = plano(busqueda);
+  if (!texto) return [];
+  const soloRut = texto.replace(/[^0-9k]/g, '');
+  return empresas
+    .filter(
+      (e) =>
+        (soloRut.length >= 3 && e.rut.toLowerCase().replace(/[^0-9k]/g, '').includes(soloRut)) ||
+        plano(e.nombre).includes(texto)
+    )
+    .slice(0, max);
+}
+
+/** Camiones de una empresa cuya patente contiene lo escrito (con o sin guion). Sin texto, todos. */
+export function camionesDeEmpresa(empresa: EmpresaTransporte, busqueda: string): Camion[] {
+  const p = normalizarPatente(busqueda);
+  return empresa.camiones.filter((c) => !p || c.patente.includes(p));
+}
+
+/** Conductores posibles de una empresa: los habituales de sus camiones, sin repetir y en orden alfabético. */
+export function conductoresDeEmpresa(empresa: EmpresaTransporte): string[] {
+  const nombres = new Map<string, string>();
+  for (const c of empresa.camiones) {
+    const n = (c.conductor_nombre ?? '').trim().replace(/\s+/g, ' ');
+    if (n && !nombres.has(plano(n))) nombres.set(plano(n), n);
+  }
+  return [...nombres.values()].sort((a, b) => a.localeCompare(b, 'es'));
 }

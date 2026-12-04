@@ -183,7 +183,7 @@ export class TrasladoService {
         return { success: false, error: 'El origen y el destino del traslado deben ser distintos.' };
       }
       // Todo traslado registra su transporte (R10: patente, empresa y transportista).
-      const transporte = await TransportistaService.resolverTransporte(input.transporte);
+      const transporte = await TransportistaService.resolverTransporte(input.transporte, { conductorOpcional: true });
       if (!transporte.ok) return { success: false, error: transporte.error };
 
       const { data: sucursales, error: sucError } = await admin
@@ -347,7 +347,7 @@ export class TrasladoService {
       return { success: false, creados: [], omitidos: [], error: 'El origen y el destino del traslado deben ser distintos.' };
     }
     // El transporte es el mismo para todos: si no sirve, no se intenta ninguno.
-    const transporte = await TransportistaService.resolverTransporte(input.transporte);
+    const transporte = await TransportistaService.resolverTransporte(input.transporte, { conductorOpcional: true });
     if (!transporte.ok) return { success: false, creados: [], omitidos: [], error: transporte.error };
 
     const creados: Array<{ vehiculoId: string; trasladoId: string }> = [];

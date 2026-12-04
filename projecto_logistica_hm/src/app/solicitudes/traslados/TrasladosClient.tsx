@@ -31,7 +31,7 @@ import { Marca } from '@/types/vehiculo.types';
 import { formatFecha } from '@/lib/fechas';
 import { CancelarTransitoModal, RecepcionModal } from '@/components/ModalesTraslado';
 import type { DatosRecepcion } from '@/lib/recepcion';
-import SelectorCamion from '@/components/SelectorCamion';
+import SelectorTransporteEmpresa from '@/components/SelectorTransporteEmpresa';
 import { MAX_TRASLADOS_POR_LOTE, mensajeResultadoLote } from '@/lib/trasladosLote';
 import { codigoTraslado } from '@/lib/codigoSolicitud';
 import { lineasVehiculos } from '@/lib/vehiculo';
@@ -167,7 +167,7 @@ export default function TrasladosClient({
     if (nuevo !== '' && destino === nuevo) setDestino('');
   };
 
-  const errorTransporte = errorAsignacionTransporte(listaEmpresas, transporte);
+  const errorTransporte = errorAsignacionTransporte(listaEmpresas, transporte, { conductorOpcional: true });
   const puedeCrear = esOperador && origen !== '' && destino !== '' && seleccionados.length > 0 && !errorTransporte;
 
   const handleBusqueda = (valor: string) => {
@@ -483,12 +483,11 @@ export default function TrasladosClient({
 
           <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="sm:col-span-2">
-              <SelectorCamion
+              <SelectorTransporteEmpresa
                 empresas={listaEmpresas}
                 valor={transporte}
                 onCambiar={setTransporte}
                 onEmpresasCambiadas={setListaEmpresas}
-                obligatorio
               />
             </div>
             <div className="sm:col-span-2 space-y-1.5">

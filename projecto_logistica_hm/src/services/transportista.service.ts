@@ -210,7 +210,9 @@ export class TransportistaService {
    * del camión, y es obligatorio.
    */
   static async resolverTransporte(
-    asignacion: AsignacionTransporte | null | undefined
+    asignacion: AsignacionTransporte | null | undefined,
+    /** Traslados internos: el conductor es opcional (si no se indica ni hay habitual, queda vacío). */
+    opciones: { conductorOpcional?: boolean } = {}
   ): Promise<{ ok: true; datos: DatosTransporte } | { ok: false; error: string }> {
     if (!asignacion) return { ok: false, error: MENSAJE_TRANSPORTE_REQUERIDO };
     const errorPatente = validarPatente(asignacion.patente);
@@ -236,7 +238,7 @@ export class TransportistaService {
         return { ok: false, error: `El camión ${formatearPatente(patente)} o su empresa están desactivados.` };
       }
       const conductor = limpiarConductor(asignacion.conductorNombre) ?? camion.conductor_nombre;
-      if (!conductor) return { ok: false, error: 'Indica el nombre del transportista que maneja el camión.' };
+      if (!conductor && !opciones.conductorOpcional) return { ok: false, error: 'Indica el nombre del transportista que maneja el camión.' };
       return { ok: true, datos: { transportista_id: camion.transportista_id, patente_camion: patente, conductor_nombre: conductor } };
     } catch (err: unknown) {
       return { ok: false, error: mensajeErrorUsuario(err, 'Error inesperado al verificar el camión.') };
