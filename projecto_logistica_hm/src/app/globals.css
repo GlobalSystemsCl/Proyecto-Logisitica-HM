@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./tema-oscuro.css";
 
 :root {
   --background: #ffffff;
