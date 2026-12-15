@@ -103,6 +103,8 @@ export interface VehiculoInventario {
   color: string | null;
   ubicacion: number | null;
   reservado_en_activa: boolean;
+  /** Número visible (101-15) de la solicitud que lo tiene, si está ocupado. */
+  solicitud_ocupante?: string | null;
 }
 
 export interface ObservacionEntry {

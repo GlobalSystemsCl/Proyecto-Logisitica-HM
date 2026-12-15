@@ -353,6 +353,24 @@ describe('SolicitudesService.getVehiculosInventario', () => {
     expect(map.has('v3')).toBe(false);
   });
 
+  it('should_include_occupying_request_number_when_vehicle_is_reserved', async () => {
+    admin.results.vehiculo = [
+      fila([
+        { id: 'v1', chasis: 'WBA3A5C50FF123456', patente: null, marca: 'BAIC', modelo: 'X35', anio: 2025, color: null, ubicacion: 135 },
+        { id: 'v2', chasis: 'WBA3A5C50FF123457', patente: null, marca: 'BAIC', modelo: 'X55', anio: 2025, color: null, ubicacion: 135 },
+      ]),
+    ];
+    admin.results.solicitud_vehiculo = [
+      fila([{ vehiculo_id: 'v1', solicitud: { id: 's-1', sucursal: 409, numero: 7, codigo_sucursal: '119B' } }]),
+      fila([]),
+    ];
+
+    const res = await SolicitudesService.getVehiculosInventario();
+
+    expect(res.find((v) => v.id === 'v1')?.solicitud_ocupante).toBe('119B-7');
+    expect(res.find((v) => v.id === 'v2')?.solicitud_ocupante).toBeNull();
+  });
+
   it('should_treat_vehicles_of_received_requests_as_reserved_when_listing_inventory', async () => {
     admin.results.vehiculo = [fila([])];
     admin.results.solicitud_vehiculo = [fila([]), fila([])];
@@ -2540,5 +2558,85 @@ describe('SolicitudesService.getCooldownsInsistencia (QA #2)', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     admin.results.insistencia = [{ data: null, error: { message: 'boom' } }];
     expect(await SolicitudesService.getCooldownsInsistencia(['s-1'], 'e-1', AHORA)).toEqual({ 's-1': null });
+  });
+});
+
+describe('SolicitudesService: tiempos de traslado', () => {
+  beforeEach(() => {
+    admin.reset();
+    vi.clearAllMocks();
+    // 2026-12-15 es martes: Torquemada (410) → Talca (126) son 7 días hábiles, mínimo 2026-12-24.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-15T12:00:00'));
+    vi.spyOn(SolicitudesService, 'validarVehiculosConUbicacion').mockResolvedValue(null);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('should_reject_date_before_farthest_vehicle_transfer_when_validating', async () => {
+    admin.results.vehiculo = [fila([{ id: 'v-1', ubicacion: 101 }, { id: 'v-2', ubicacion: 410 }])];
+    const error = await SolicitudesService.validarFechaPorTraslado(adminClient, '2026-12-23', ['v-1', 'v-2'], 126);
+    expect(error).toContain('24/12/2026');
+    expect(error).toContain('Torquemada → Talca');
+  });
+
+  it('should_accept_date_from_minimum_or_when_route_has_no_days_or_no_vehicles', async () => {
+    admin.results.vehiculo = [fila([{ id: 'v-2', ubicacion: 410 }]), fila([{ id: 'v-1', ubicacion: 101 }])];
+    expect(await SolicitudesService.validarFechaPorTraslado(adminClient, '2026-12-24', ['v-2'], 126)).toBeNull();
+    expect(await SolicitudesService.validarFechaPorTraslado(adminClient, '2026-12-16', ['v-1'], 112)).toBeNull();
+    expect(await SolicitudesService.validarFechaPorTraslado(adminClient, '2026-12-16', [], 126)).toBeNull();
+  });
+
+  it('should_not_create_request_when_date_is_shorter_than_transfer', async () => {
+    admin.results.solicitud_vehiculo = [fila([])];
+    admin.results.vehiculo = [fila([{ id: 'v-2', ubicacion: 410 }]), fila([{ id: 'v-2', ubicacion: 410 }])];
+
+    const res = await SolicitudesService.createSolicitud(
+      { sucursal: 126, sucursal_destino: 126, tipo_solicitud: 'venta', fecha_limite: '2026-12-17' },
+      ['v-2'],
+      USUARIO_ID
+    );
+
+    expect(res.success).toBe(false);
+    expect(res.error).toContain('Torquemada → Talca');
+    expect(admin.callsTo('solicitud').some((c) => c[0] === 'insert')).toBe(false);
+  });
+
+  it('should_not_approve_when_date_is_shorter_than_transfer', async () => {
+    admin.results.solicitud = [fila(minimo({ estado: 'pendiente_aprobacion', sucursal: 126, sucursal_destino: 126 }))];
+    admin.results.solicitud_vehiculo = [fila([{ vehiculo_id: 'v-2', sucursal_origen: 410 }])];
+
+    const res = await SolicitudesService.aprobarSolicitud('s-1', USUARIO_ID, '2026-12-18');
+
+    expect(res.success).toBe(false);
+    expect(res.error).toContain('24/12/2026');
+    expect(admin.callsTo('solicitud').some((c) => c[0] === 'update')).toBe(false);
+  });
+});
+
+describe('SolicitudesService.getCorreosAdministradores', () => {
+  beforeEach(() => {
+    admin.reset();
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('should_return_active_admin_emails', async () => {
+    admin.results.usuario = [fila([{ email: 'a@empresa.cl' }, { email: null }, { email: 'b@empresa.cl' }])];
+    expect(await SolicitudesService.getCorreosAdministradores()).toEqual(['a@empresa.cl', 'b@empresa.cl']);
+    expect(admin.callsTo('usuario')).toContainEqual(['eq', 'rol', 'administrador']);
+    expect(admin.callsTo('usuario')).toContainEqual(['eq', 'activo', true]);
+  });
+
+  it('should_return_empty_list_when_query_fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    admin.results.usuario = [errorResult('boom')];
+    expect(await SolicitudesService.getCorreosAdministradores()).toEqual([]);
   });
 });

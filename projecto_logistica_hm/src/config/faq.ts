@@ -156,7 +156,7 @@ export const PREGUNTAS_FAQ: readonly PreguntaFaq[] = [
     roles: CREAN,
     pregunta: '¿Cómo creo una solicitud?',
     respuesta:
-      'Usa "Nueva Solicitud", elige el tipo (venta o evento), los vehículos (al menos uno; puedes buscarlos por chasis o patente; solo aparecen los que tienen sucursal de origen, los que están en tránsito o en container no se pueden pedir) y la fecha límite de entrega propuesta, que no puede ser anterior a hoy. Si la crea un ejecutivo, en una venta el destino es su sucursal y queda pendiente de aprobación. Si la crea un jefe de local, queda aprobada.',
+      'Usa "Nueva Solicitud", elige el tipo (venta o evento), los vehículos (al menos uno; puedes buscarlos por chasis o patente; solo aparecen los que tienen sucursal de origen, los que están en tránsito o en container no se pueden pedir) y la fecha límite de entrega propuesta. No puede ser anterior a hoy ni al tiempo de traslado: con varios vehículos manda el más lejano (por ejemplo, Torquemada → Talca son 5 a 7 días hábiles, y la fecha mínima es hoy + 7 días hábiles). Bajo la fecha se indica la mínima y la ruta que la fija. Los vehículos que ya están en otra solicitud aparecen como "Ocupado": al tocarlos se muestra en qué solicitud están, su VIN y modelo, y el correo de los administradores por si lo necesitas con urgencia. Si la crea un ejecutivo, en una venta el destino es su sucursal y queda pendiente de aprobación. Si la crea un jefe de local, queda aprobada.',
   },
   {
     vista: 'solicitudes',
@@ -218,7 +218,7 @@ export const PREGUNTAS_FAQ: readonly PreguntaFaq[] = [
     roles: GESTION,
     pregunta: '¿Cómo apruebo una solicitud?',
     respuesta:
-      'Revisa la solicitud y usa "Aprobar". Debes aceptar o cambiar la fecha límite de entrega propuesta (no puede ser anterior a hoy). Al aprobarla, el ejecutivo y Logística de la zona reciben el aviso.',
+      'Revisa la solicitud y usa "Aprobar". Debes aceptar o cambiar la fecha límite de entrega propuesta (no puede ser anterior a hoy ni al tiempo de traslado del vehículo más lejano; si la propuesta ya quedó corta, debes elegir otra). Al aprobarla, el ejecutivo y Logística de la zona reciben el aviso.',
   },
   {
     vista: 'aprobaciones',

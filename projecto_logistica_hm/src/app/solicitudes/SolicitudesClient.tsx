@@ -59,6 +59,8 @@ import { iniciadorId, iniciadorNombre } from '@/lib/iniciador';
 import { codigoSolicitud } from '@/lib/codigoSolicitud';
 import { tieneUbicacion } from '@/lib/vehiculo';
 import { MENSAJE_MEZCLA_SUCURSAL, clasificarVenta } from '@/lib/ventaSucursal';
+import { errorFechaMinimaEntrega, fechaMinimaEntrega } from '@/lib/tiemposTraslado';
+import { mensajeVehiculoOcupado } from '@/lib/vehiculoOcupado';
 import { ACEPTA_DOCUMENTOS, TEXTO_FORMATOS_DOCUMENTO, revisarArchivoElegido } from '@/lib/archivos';
 import { useConfirmacion } from '@/components/Confirmacion';
 import { esClicEnControl } from '@/components/FilaAbreDetalle';
@@ -156,6 +158,8 @@ interface SolicitudesClientProps {
   solicitudes: SolicitudLista[];
   sucursales: Sucursal[];
   vehiculos: VehiculoInventario[];
+  /** Correos de los administradores activos, para el aviso de vehículo ocupado. */
+  correosAdministradores?: string[];
   viewer: ViewerInfo;
   /** Sucursal principal + las que encabeza como encargado (`sucursal.usuario_id`). */
   sucursales_asignadas?: Array<{ id: number; nombre: string | null }>;
@@ -169,6 +173,7 @@ export default function SolicitudesClient({
   solicitudes,
   sucursales,
   vehiculos,
+  correosAdministradores = [],
   viewer,
   sucursales_asignadas = [],
   grupoInicial = 'todas',
@@ -277,6 +282,14 @@ export default function SolicitudesClient({
       Array.from(selectedVehiculos).map((id) => ubicacionPorId.get(id))
     );
   }, [vehiculos, tipoSel, sucursalDestinoSel, selectedVehiculos]);
+
+  // Tiempos de traslado: la fecha no puede ser anterior a lo que tarda el vehículo más lejano.
+  const minimaEntrega = useMemo(() => {
+    if (claseVentaForm === 'sin_traslado') return null;
+    const ubicacionPorId = new Map(vehiculos.map((v) => [v.id, v.ubicacion]));
+    const destino = tipoSel === 'venta' ? Number(sucursalDestinoSel) || null : Number(sucursalSel) || null;
+    return fechaMinimaEntrega(Array.from(selectedVehiculos).map((id) => ubicacionPorId.get(id)), destino, hoyISO());
+  }, [vehiculos, tipoSel, sucursalDestinoSel, sucursalSel, selectedVehiculos, claseVentaForm]);
 
   const vehiculosFiltrados = useMemo(() => {
     const term = vehiculoSearch.trim().toLowerCase();
@@ -501,6 +514,11 @@ export default function SolicitudesClient({
     }
     if (claseVentaForm === 'mixta') {
       setCreateError(MENSAJE_MEZCLA_SUCURSAL);
+      return;
+    }
+    const errorPlazo = errorFechaMinimaEntrega(fechaLimite, minimaEntrega);
+    if (errorPlazo) {
+      setCreateError(errorPlazo);
       return;
     }
     setVehiculoError(false);
@@ -1179,11 +1197,16 @@ export default function SolicitudesClient({
                   <input
                     type="date"
                     required
-                    min={hoyISO()}
+                    min={minimaEntrega?.fecha ?? hoyISO()}
                     value={fechaLimite}
                     onChange={(e) => setFechaLimite(e.target.value)}
                     className="w-full px-3 py-2 bg-white border border-neutral-300 rounded-xl text-sm text-neutral-900 focus:outline-none focus:ring-2 focus:ring-neutral-900"
                   />
+                  {minimaEntrega && (
+                    <p className={`text-xs ${fechaLimite && fechaLimite < minimaEntrega.fecha ? 'text-red-700' : 'text-neutral-500'}`}>
+                      Desde el {formatFecha(minimaEntrega.fecha)} por el traslado del vehículo más lejano ({minimaEntrega.detalle}).
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -1351,8 +1374,17 @@ export default function SolicitudesClient({
                     vehiculosFiltrados.map((v) => (
                       <label
                         key={v.id}
+                        // Punto 8: un vehículo ocupado no se elige; al tocarlo se explica en qué solicitud está.
+                        onClick={
+                          v.reservado_en_activa
+                            ? (e) => {
+                                e.preventDefault();
+                                void avisar(mensajeVehiculoOcupado(v, correosAdministradores), 'Vehículo en una solicitud');
+                              }
+                            : undefined
+                        }
                         className={`flex items-center gap-2.5 px-3 py-2 text-sm ${
-                          v.reservado_en_activa ? 'opacity-45 cursor-not-allowed' : 'cursor-pointer hover:bg-neutral-50'
+                          v.reservado_en_activa ? 'opacity-45 cursor-help' : 'cursor-pointer hover:bg-neutral-50'
                         }`}
                       >
                         <input
@@ -1366,7 +1398,7 @@ export default function SolicitudesClient({
                             setSelectedVehiculos(next);
                             if (createError) setCreateError(null);
                           }}
-                          className="accent-neutral-900"
+                          className={`accent-neutral-900 ${v.reservado_en_activa ? 'pointer-events-none' : ''}`}
                         />
                         <span className="font-mono font-bold text-neutral-900 text-xs">{v.patente}</span>
                         <span className="text-xs text-neutral-500 truncate">{v.chasis} · {v.marca} {v.modelo}{v.anio ? ` · ${v.anio}` : ''}</span>

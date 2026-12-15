@@ -26,10 +26,11 @@ export default async function SolicitudesPage({
   const grupoInicial = grupoInicialSolicitudes(grupo, profile.rol);
 
   const sucursalesAsignadas = await OrganizacionService.getUserAssignedBranches(profile.id);
-  const [solicitudes, sucursales, vehiculos] = await Promise.all([
+  const [solicitudes, sucursales, vehiculos, correosAdministradores] = await Promise.all([
     SolicitudesService.getSolicitudesFiltradas(profile.id, profile.rol),
     SucursalesService.getSucursales(),
     SolicitudesService.getVehiculosInventario(),
+    SolicitudesService.getCorreosAdministradores(),
   ]);
 
   return (
@@ -41,6 +42,7 @@ export default async function SolicitudesPage({
       grupoInicial={grupoInicial}
       solicitudInicialId={solicitudInicialId}
       vehiculos={vehiculos}
+      correosAdministradores={correosAdministradores}
       viewer={{
         id: profile.id,
         nombre: profile.nombre,

@@ -30,6 +30,17 @@ import AbrirSolicitudDesdeUrl from '@/components/AbrirSolicitudDesdeUrl';
 import { useConfirmacion } from '@/components/Confirmacion';
 import { esClicEnControl } from '@/components/FilaAbreDetalle';
 import { coincideBusquedaBandeja } from '@/lib/buscadorBandeja';
+import { fechaMinimaEntrega, type FechaMinimaEntrega } from '@/lib/tiemposTraslado';
+
+/** Fecha mínima de entrega por los tiempos de traslado de sus vehículos (null si no aplica). */
+function minimaDeSolicitud(sol: SolicitudLista): FechaMinimaEntrega | null {
+  if (sol.sin_traslado) return null;
+  return fechaMinimaEntrega(
+    (sol.vehiculos ?? []).map((v) => v.sucursal_origen),
+    sol.sucursal_destino ?? sol.sucursal,
+    hoyISO()
+  );
+}
 
 interface FeedbackState {
   type: 'success' | 'error';
@@ -85,6 +96,7 @@ export default function AprobacionesClient({
   const [rejectTarget, setRejectTarget] = useState<SolicitudLista | null>(null);
   const [rejectMotivo, setRejectMotivo] = useState('');
   const [approveTarget, setApproveTarget] = useState<SolicitudLista | null>(null);
+  const minimaAprobacion = useMemo(() => (approveTarget ? minimaDeSolicitud(approveTarget) : null), [approveTarget]);
   const [aprobacionFecha, setAprobacionFecha] = useState('');
   const [editarFecha, setEditarFecha] = useState(false);
   const { avisar, dialogoConfirmacion } = useConfirmacion();
@@ -130,7 +142,9 @@ export default function AprobacionesClient({
 
   function abrirAprobacion(sol: SolicitudLista) {
     const fecha = fechaInputValue(sol.fecha_limite);
-    const vencida = !!fecha && fecha < hoyISO();
+    const minima = minimaDeSolicitud(sol);
+    // Vencida o ya más corta que el tiempo de traslado: hay que elegir otra.
+    const vencida = !!fecha && (fecha < hoyISO() || (!!minima && fecha < minima.fecha));
     setFechaVencida(vencida ? fecha : null);
     setAprobacionFecha(vencida ? '' : fecha);
     setEditarFecha(!fecha || vencida);
@@ -332,7 +346,7 @@ export default function AprobacionesClient({
             </label>
             <input
               type="date"
-              min={hoyISO()}
+              min={minimaAprobacion?.fecha ?? hoyISO()}
               disabled={!editarFecha}
               value={aprobacionFecha}
               onChange={(e) => setAprobacionFecha(e.target.value)}
@@ -344,7 +358,14 @@ export default function AprobacionesClient({
             />
             {fechaVencida && (
               <p className="mt-1.5 text-xs text-amber-700">
-                La fecha propuesta ({formatFecha(fechaVencida)}) ya pasó: elige una nueva.
+                {fechaVencida < hoyISO()
+                  ? `La fecha propuesta (${formatFecha(fechaVencida)}) ya pasó: elige una nueva.`
+                  : `La fecha propuesta (${formatFecha(fechaVencida)}) es más corta que el tiempo de traslado: elige una nueva.`}
+              </p>
+            )}
+            {minimaAprobacion && (
+              <p className="mt-1.5 text-xs text-neutral-500">
+                Desde el {formatFecha(minimaAprobacion.fecha)} por el traslado del vehículo más lejano ({minimaAprobacion.detalle}).
               </p>
             )}
             {!editarFecha && aprobacionFecha && (

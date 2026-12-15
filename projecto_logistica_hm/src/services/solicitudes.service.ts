@@ -12,7 +12,8 @@ import {
 import { UserRole } from '@/types/auth.types';
 import { DisponibilidadVehiculo } from '@/types/sucursal.types';
 import { OrganizacionService } from '@/services/organizacion.service';
-import { esFechaAnteriorAHoy } from '@/lib/fechas';
+import { esFechaAnteriorAHoy, hoyISO } from '@/lib/fechas';
+import { errorFechaMinimaEntrega, fechaMinimaEntrega } from '@/lib/tiemposTraslado';
 import { mensajeErrorUsuario } from '@/lib/errores';
 import { obtenerTodasLasFilas, type ConsultaPaginable } from '@/lib/paginacion';
 import { sumarDias } from '@/lib/calendario';
@@ -20,6 +21,7 @@ import { TransportistaService } from '@/services/transportista.service';
 import type { AsignacionTransporte, DatosTransporte } from '@/types/transportista.types';
 import { admiteVistaPrevia, TAMANO_MAXIMO_DOCUMENTO, validarContenidoArchivo } from '@/lib/archivos';
 import { mensajeVehiculosSinUbicacion } from '@/lib/vehiculo';
+import { codigoSolicitud } from '@/lib/codigoSolicitud';
 import { idsPorGuia, validarGuias } from '@/lib/guiaDespacho';
 import { MENSAJE_MEZCLA_SUCURSAL, clasificarVenta, errorAgregarVehiculo, estadoAlAprobar, type ClaseVenta } from '@/lib/ventaSucursal';
 import { admiteInteraccion, MENSAJE_SOLICITUD_CERRADA } from '@/lib/estadosSolicitud';
@@ -631,17 +633,23 @@ export class SolicitudesService {
 
       if (vehiculos === null) return [];
 
-      const reservas = await obtenerTodasLasFilas<{ vehiculo_id: string }>(
+      const reservas = await obtenerTodasLasFilas<{
+        vehiculo_id: string;
+        solicitud?: { id: string; sucursal: number | null; numero: number | null; codigo_sucursal: string | null } | null;
+      }>(
         admin
           .from('solicitud_vehiculo')
-          .select('vehiculo_id, solicitud!inner(estado)')
+          .select('vehiculo_id, solicitud!inner(id, estado, sucursal, numero, codigo_sucursal)')
           .eq('disponibilidad', 'reservado')
           .in('solicitud.estado', [...ESTADOS_BLOQUEAN_VEHICULO])
           .order('id', { ascending: true }),
         (error) => console.error('Error al consultar reservas activas:', error)
       );
 
-      const ocupados = new Set<string>((reservas ?? []).map((r) => r.vehiculo_id));
+      // Vehículo → número de la solicitud que lo tiene (para el aviso al pedirlo).
+      const ocupados = new Map<string, string | null>(
+        (reservas ?? []).map((r) => [r.vehiculo_id, r.solicitud ? codigoSolicitud(r.solicitud) : null])
+      );
 
       const vendidos = await obtenerTodasLasFilas<{ vehiculo_id: string }>(
         admin
@@ -659,9 +667,30 @@ export class SolicitudesService {
         .map((v) => ({
           ...v,
           reservado_en_activa: ocupados.has(v.id),
+          solicitud_ocupante: ocupados.get(v.id) ?? null,
         }));
     } catch (err) {
       console.error('Error en getVehiculosInventario:', err);
+      return [];
+    }
+  }
+
+  /** Correos de los administradores activos (aviso de vehículo ocupado). Vacío si falla. */
+  static async getCorreosAdministradores(): Promise<string[]> {
+    try {
+      const { data, error } = await createAdminClient()
+        .from('usuario')
+        .select('email')
+        .eq('rol', 'administrador')
+        .eq('activo', true)
+        .order('email', { ascending: true });
+      if (error) {
+        console.error('Error al leer los correos de administradores:', error);
+        return [];
+      }
+      return ((data ?? []) as Array<{ email: string | null }>).map((u) => u.email ?? '').filter(Boolean);
+    } catch (err) {
+      console.error('Error en getCorreosAdministradores:', err);
       return [];
     }
   }
@@ -770,6 +799,15 @@ export class SolicitudesService {
       const clase = await SolicitudesService.claseVenta(admin, input.tipo_solicitud, input.sucursal_destino ?? null, vehiculoIds);
       if ('error' in clase) return { success: false, error: clase.error };
       if (clase.clase === 'mixta') return { success: false, error: MENSAJE_MEZCLA_SUCURSAL };
+      if (clase.clase !== 'sin_traslado' && typeof insertData.fecha_limite === 'string') {
+        const errorPlazo = await SolicitudesService.validarFechaPorTraslado(
+          admin,
+          insertData.fecha_limite,
+          vehiculoIds,
+          input.sucursal_destino ?? input.sucursal
+        );
+        if (errorPlazo) return { success: false, error: errorPlazo };
+      }
       if (clase.clase === 'sin_traslado') {
         insertData.sin_traslado = true;
         if (insertData.estado === 'aprobada') {
@@ -1335,9 +1373,18 @@ export class SolicitudesService {
       // sucursal de origen; no se aprueban (Logística no tendría desde dónde sacarlos).
       const { data: filasSv, error: svError } = await admin
         .from('solicitud_vehiculo')
-        .select('vehiculo_id')
+        .select('vehiculo_id, sucursal_origen')
         .eq('solicitud_id', id);
       if (svError) return { success: false, error: mensajeErrorUsuario(svError, 'No se pudieron leer los vehículos de la solicitud.') };
+      if (!actual.sin_traslado) {
+        const minima = fechaMinimaEntrega(
+          ((filasSv ?? []) as Array<{ sucursal_origen: number | null }>).map((f) => f.sucursal_origen),
+          actual.sucursal_destino ?? actual.sucursal,
+          hoyISO()
+        );
+        const errorPlazo = errorFechaMinimaEntrega(fechaEntrega, minima);
+        if (errorPlazo) return { success: false, error: errorPlazo };
+      }
       const errorUbicacion = await SolicitudesService.validarVehiculosConUbicacion(
         admin,
         ((filasSv ?? []) as Array<{ vehiculo_id: string }>).map((f) => f.vehiculo_id),
@@ -1847,6 +1894,23 @@ export class SolicitudesService {
    * el error para el usuario, o null si todos tienen `ubicacion`. Se valida en
    * el servidor aunque los selectores ya oculten los que no tienen.
    */
+  /**
+   * Tiempos de traslado: la fecha de entrega no puede ser anterior a hoy + los
+   * días hábiles de la ruta del vehículo más lejano (`lib/tiemposTraslado.ts`).
+   */
+  static async validarFechaPorTraslado(
+    admin: SupabaseClient,
+    fecha: string,
+    vehiculoIds: string[],
+    destino: number | null
+  ): Promise<string | null> {
+    if (vehiculoIds.length === 0 || destino == null) return null;
+    const { data, error } = await admin.from('vehiculo').select('id, ubicacion').in('id', vehiculoIds);
+    if (error) return mensajeErrorUsuario(error, 'No se pudo verificar dónde están los vehículos.');
+    const origenes = ((data ?? []) as Array<{ ubicacion: number | null }>).map((v) => v.ubicacion);
+    return errorFechaMinimaEntrega(fecha, fechaMinimaEntrega(origenes, destino, hoyISO()));
+  }
+
   static async validarVehiculosConUbicacion(admin: SupabaseClient, vehiculoIds: string[]): Promise<string | null> {
     if (vehiculoIds.length === 0) return null;
     const { data, error } = await admin.from('vehiculo').select('id, chasis, ubicacion').in('id', vehiculoIds);
