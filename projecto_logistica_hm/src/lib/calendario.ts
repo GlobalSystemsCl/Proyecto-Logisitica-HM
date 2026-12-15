@@ -1,6 +1,7 @@
 import type { SolicitudLista } from '@/types/solicitud.types';
 import { coincideCodigoSolicitud } from '@/lib/codigoSolicitud';
 import { coincideTransporte } from '@/lib/transporte';
+import { diasEntreZonas, sumarDiasHabiles } from '@/lib/tiemposTraslado';
 
 /**
  * Calendario de logística (R16): vistas mensual, semanal y diaria, filtros
@@ -143,15 +144,49 @@ export function agruparPorDia(solicitudes: SolicitudLista[]): Record<string, Sol
 // Plazos
 // -----------------------------------------------------------------------------
 
+type SolicitudConRuta = Partial<
+  Pick<SolicitudLista, 'sucursal' | 'sucursal_destino' | 'sucursal_zona_id' | 'sucursal_destino_zona_id' | 'vehiculos'>
+>;
+
+/**
+ * Días hábiles que tarda el traslado según las zonas de salida y de llegada
+ * (en un evento, la de la sucursal que lo pide). Null si no se conocen.
+ */
+export function diasDeTraslado(s: SolicitudConRuta): number | null {
+  const destino = s.sucursal_destino ?? s.sucursal;
+  const zonaDestino = s.sucursal_destino != null ? s.sucursal_destino_zona_id : s.sucursal_zona_id;
+  const dias = (s.vehiculos ?? [])
+    .filter((v) => v.sucursal_origen !== destino)
+    .map((v) => diasEntreZonas(v.sucursal_origen_zona_id, zonaDestino))
+    .filter((d): d is number => d !== null);
+  return dias.length > 0 ? Math.max(...dias) : null;
+}
+
+/** Día en que llegaría si se despacha en `despacho`; el mismo día si no se conoce el tiempo. */
+export function llegadaEstimada(despacho: string, dias: number | null | undefined): string {
+  return dias ? sumarDiasHabiles(despacho, dias) : despacho.slice(0, 10);
+}
+
+/** `true` si, despachando ese día, llegaría después de la fecha límite. */
+export function llegaTarde(
+  despacho: string | null | undefined,
+  fechaLimite: string | null | undefined,
+  dias: number | null | undefined
+): boolean {
+  if (!esFechaValida(despacho?.slice(0, 10)) || !fechaLimite) return false;
+  return llegadaEstimada(despacho!, dias) > fechaLimite.slice(0, 10);
+}
+
 export type EstadoPlazo = 'atrasada' | 'fuera_de_plazo' | 'a_tiempo';
 
 /**
  *  - `atrasada`: aún no se recibe y ya pasó la fecha límite de entrega propuesta
- *  - `fuera_de_plazo`: está programada para despachar después de esa fecha
+ *  - `fuera_de_plazo`: con su fecha de despacho y el tiempo de traslado
+ *    entre zonas, llegaría después de esa fecha
  *  - `a_tiempo`: ninguno de los anteriores (o sin fecha límite)
  */
 export function estadoPlazo(
-  s: Pick<SolicitudLista, 'estado' | 'fecha_limite' | 'fecha_tentativa_despacho'>,
+  s: Pick<SolicitudLista, 'estado' | 'fecha_limite' | 'fecha_tentativa_despacho'> & SolicitudConRuta,
   hoy: string
 ): EstadoPlazo {
   const limite = s.fecha_limite?.slice(0, 10);
@@ -159,7 +194,7 @@ export function estadoPlazo(
   const pendiente = ['priorizada', 'asignada', 'calendarizada', 'en_transito'].includes(s.estado);
   if (pendiente && hoy > limite) return 'atrasada';
   const programada = s.fecha_tentativa_despacho?.slice(0, 10);
-  if (pendiente && programada && programada > limite) return 'fuera_de_plazo';
+  if (pendiente && llegaTarde(programada, limite, diasDeTraslado(s))) return 'fuera_de_plazo';
   return 'a_tiempo';
 }
 
@@ -240,11 +275,25 @@ export interface ContextoFiltros {
   reprogramaciones: Record<string, number>;
 }
 
+/** Sucursales de las que sale el vehículo; la que pide, si no se conocen. */
+function origenesDelViaje(s: SolicitudLista): string[] {
+  const ids = s.vehiculos.map((v) => v.sucursal_origen).filter((id) => id != null);
+  return (ids.length > 0 ? ids : [s.sucursal]).map(String);
+}
+
+/** Zonas de las que sale el vehículo; la de la sucursal que pide, si no se conocen. */
+function zonasDeSalida(s: SolicitudLista): string[] {
+  const ids = s.vehiculos.map((v) => v.sucursal_origen_zona_id).filter((id) => id != null);
+  return (ids.length > 0 ? ids : [s.sucursal_zona_id]).map((id) => String(id ?? ''));
+}
+
 export function cumpleFiltros(s: SolicitudLista, f: FiltrosCalendario, ctx: ContextoFiltros): boolean {
-  if (f.origen && String(s.sucursal) !== f.origen) return false;
+  if (f.origen && !origenesDelViaje(s).includes(f.origen)) return false;
   if (f.destino && String(s.sucursal_destino ?? '') !== f.destino) return false;
-  if (f.zona && String(s.sucursal_zona_id ?? '') !== f.zona) return false;
-  if (f.estado && s.estado !== f.estado) return false;
+  if (f.zona && !zonasDeSalida(s).includes(f.zona)) return false;
+  // "Recepcionadas" incluye las que ya se entregaron al cliente: también llegaron.
+  const estado = s.estado === 'finalizada' ? 'entregada' : s.estado;
+  if (f.estado && estado !== f.estado) return false;
   if (f.tipo && s.tipo_solicitud !== f.tipo) return false;
   if (f.encargado && s.logistica_id !== f.encargado) return false;
   if (f.plazo && estadoPlazo(s, ctx.hoy) !== f.plazo) return false;

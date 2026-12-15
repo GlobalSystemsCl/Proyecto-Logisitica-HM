@@ -368,3 +368,17 @@ describe('plantillaCorreo (venta sin traslado)', () => {
     expect(p.urgente).toBe(false);
   });
 });
+
+describe('plantillaCorreo (cambio de transporte y traslado pendiente cancelado)', () => {
+  it('should_not_announce_a_new_date_when_only_transport_changed', () => {
+    const p = plantillaCorreo('solicitud_recalendarizada', { ...datos, soloTransporte: true });
+    expect(p.titulo).toBe('Cambio de transporte');
+    expect(JSON.stringify(p)).not.toContain('Nueva fecha de despacho');
+  });
+
+  it('should_say_vehicle_stays_at_origin_when_pending_transfer_is_cancelled', () => {
+    const p = plantillaCorreo('traslado_interno_cancelado', { ...datos, motivo: 'x', estadoAnterior: 'pendiente' });
+    expect(p.asunto).not.toContain('en tránsito');
+    expect(p.intro).toContain('antes de salir');
+  });
+});

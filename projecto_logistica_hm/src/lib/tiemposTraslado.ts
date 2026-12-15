@@ -108,5 +108,5 @@ export function fechaMinimaEntrega(
 /** Error si la fecha propuesta es anterior a la mínima por traslado; null si cumple. */
 export function errorFechaMinimaEntrega(fecha: string, minima: FechaMinimaEntrega | null): string | null {
   if (!minima || fecha.slice(0, 10) >= minima.fecha) return null;
-  return `La fecha límite de entrega no puede ser anterior al ${formatFecha(minima.fecha)}, por el tiempo de traslado del vehículo más lejano (${minima.detalle}).`;
+  return `La fecha límite de entrega no puede ser anterior al ${formatFecha(minima.fecha)}, por el tiempo de traslado del vehículo (${minima.detalle}).`;
 }

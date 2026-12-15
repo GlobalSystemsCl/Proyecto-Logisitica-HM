@@ -195,9 +195,8 @@ La capa de negocio está correctamente separada en **Services** y **Server Actio
 | `SolicitudesService.finalizarSolicitud(id, userId)` | Unit |
 | Solo jefe_local destino o ejecutivo creador o admin puede finalizar | Unit |
 | `SolicitudesService.usuarioEnSucursalRecepcion(sucursal, sol)` | Unit PURO |
-| `SolicitudesService.agregarVehiculo(solicitudId, vehiculoId, userId)` | Unit |
-| `SolicitudesService.quitarVehiculo(solicitudVehiculoId, userId)` | Unit |
-| No puede quedar 0 vehículos en una solicitud | Unit |
+| `SolicitudesService.cambiarVehiculo(solicitudVehiculoId, nuevoVehiculoId, userId)` | Unit |
+| Cada solicitud lleva exactamente un vehículo | Unit |
 | `SolicitudesService.agregarObservacion(solicitudId, userId, texto)` | Unit |
 | `SolicitudesService.subirDocumentos(solicitudId, userId, archivos)` | Unit |
 | Validación tamaño máximo 10MB | Unit |
@@ -292,8 +291,8 @@ La capa de negocio está correctamente separada en **Services** y **Server Actio
 | Año entre 1900 y currentYear+1 | `vehiculo.service.ts:createVehiculo` | Unit |
 | Precio no negativo | `vehiculo.service.ts:createVehiculo` | Unit |
 | Vehículo reservado no puede modificarse ni eliminarse | `vehiculo.service.ts:updateVehiculo/deleteVehiculo` | Unit |
-| Una solicitud debe tener al menos 1 vehículo | `solicitudes.service.ts:quitarVehiculo` | Unit |
-| Un vehículo no puede estar en dos solicitudes activas | `solicitudes.service.ts:agregarVehiculo` | Unit |
+| Una solicitud lleva exactamente 1 vehículo | `solicitudes.service.ts:createSolicitud` | Unit |
+| Un vehículo no puede estar en dos solicitudes activas | `solicitudes.service.ts:errorVehiculoOcupado` | Unit |
 
 ---
 
@@ -614,9 +613,9 @@ coverage: {
 | T085 | Solicitudes | `finalizarSolicitud` por jefe_local destino → success | `solicitudes.service.test.ts` | `finalizarSolicitud` | Unit | P0 | Dev1 | ⬜ |
 | T086 | Solicitudes | `finalizarSolicitud` por admin → success | `solicitudes.service.test.ts` | `finalizarSolicitud` | Unit | P0 | Dev1 | ⬜ |
 | T087 | Solicitudes | `finalizarSolicitud` solo desde `entregada` | `solicitudes.service.test.ts` | `finalizarSolicitud` | Unit | P0 | Dev1 | ⬜ |
-| T088 | Solicitudes | `agregarVehiculo` pre-despacho → success | `solicitudes.service.test.ts` | `agregarVehiculo` | Unit | P1 | Dev1 | ⬜ |
-| T089 | Solicitudes | `agregarVehiculo` vehículo ya reservado → error | `solicitudes.service.test.ts` | `agregarVehiculo` | Unit | P0 | Dev1 | ⬜ |
-| T090 | Solicitudes | `quitarVehiculo` con solo 1 vehículo → error | `solicitudes.service.test.ts` | `quitarVehiculo` | Unit | P0 | Dev1 | ⬜ |
+| T088 | Solicitudes | `cambiarVehiculo` pre-despacho → success | `solicitudes.service.test.ts` | `cambiarVehiculo` | Unit | P1 | Dev1 | ⬜ |
+| T089 | Solicitudes | `cambiarVehiculo` vehículo ya reservado → error | `solicitudes.service.test.ts` | `cambiarVehiculo` | Unit | P0 | Dev1 | ⬜ |
+| T090 | Solicitudes | `createSolicitud` sin vehículo → error | `solicitudes.service.test.ts` | `createSolicitud` | Unit | P0 | Dev1 | ⬜ |
 | T091 | Solicitudes | `agregarObservacion` vacía → error | `solicitudes.service.test.ts` | `agregarObservacion` | Unit | P2 | Dev1 | ⬜ |
 | T092 | Solicitudes | `subirDocumentos` archivo > 10MB → error | `solicitudes.service.test.ts` | `subirDocumentos` | Unit | P1 | Dev1 | ⬜ |
 | T093 | Solicitudes | `subirDocumentos` tipo MIME inválido → error | `solicitudes.service.test.ts` | `subirDocumentos` | Unit | P1 | Dev1 | ⬜ |

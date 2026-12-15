@@ -36,6 +36,6 @@ describe('Migración origen del vehículo en la solicitud', () => {
   it('should_match_the_fk_name_used_in_solicitud_select', async () => {
     const fs = await import('fs');
     const servicio = fs.readFileSync('src/services/solicitudes.service.ts', 'utf8');
-    expect(servicio).toContain('origen:sucursal!solicitud_vehiculo_sucursal_origen_fkey(nombre)');
+    expect(servicio).toContain('origen:sucursal!solicitud_vehiculo_sucursal_origen_fkey(nombre, zona_id)');
   });
 });

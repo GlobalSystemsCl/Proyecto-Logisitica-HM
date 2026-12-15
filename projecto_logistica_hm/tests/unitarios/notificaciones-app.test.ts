@@ -250,3 +250,16 @@ describe('rutaAccion (insistencia)', () => {
     );
   });
 });
+
+describe('textoNotificacion (cambio de transporte y traslado pendiente cancelado)', () => {
+  it('should_describe_transport_change_when_date_is_kept', () => {
+    const t = textoNotificacion('solicitud_recalendarizada', { ...DATOS, soloTransporte: true });
+    expect(t.titulo).toBe('Cambio de transporte');
+    expect(t.mensaje).toContain('La fecha se mantiene');
+  });
+
+  it('should_say_before_leaving_when_pending_transfer_is_cancelled', () => {
+    expect(textoNotificacion('traslado_interno_cancelado', { ...DATOS, estadoAnterior: 'pendiente' }).mensaje).toContain('antes de salir');
+    expect(textoNotificacion('traslado_interno_cancelado', DATOS).mensaje).toContain('en tránsito');
+  });
+});

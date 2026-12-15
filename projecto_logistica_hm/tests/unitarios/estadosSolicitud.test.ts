@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { admiteInteraccion, ESTADOS_SIN_INTERACCION } from '@/lib/estadosSolicitud';
+import { admiteInteraccion, ESTADOS_SIN_INTERACCION, ESTADOS_PRE_DESPACHO } from '@/lib/estadosSolicitud';
 
 describe('admiteInteraccion', () => {
   it('should_return_false_when_solicitud_is_rejected_or_cancelled', () => {
@@ -21,5 +21,13 @@ describe('admiteInteraccion', () => {
 
   it('should_list_only_closed_states', () => {
     expect([...ESTADOS_SIN_INTERACCION].sort()).toEqual(['cancelada', 'rechazada']);
+  });
+});
+
+describe('ESTADOS_PRE_DESPACHO', () => {
+  it('should_include_assigned_but_not_scheduled_requests', () => {
+    expect(ESTADOS_PRE_DESPACHO).toContain('asignada');
+    expect(ESTADOS_PRE_DESPACHO).not.toContain('calendarizada');
+    expect(ESTADOS_PRE_DESPACHO).not.toContain('en_transito');
   });
 });

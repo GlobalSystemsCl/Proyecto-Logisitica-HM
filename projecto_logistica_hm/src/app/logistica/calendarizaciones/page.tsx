@@ -20,7 +20,7 @@ import { idDesdeParam } from '@/lib/enlaceNotificacion';
 export const dynamic = 'force-dynamic';
 
 /** Estados que se muestran en el calendario (tienen fecha de despacho programada). */
-const ESTADOS_PROGRAMADOS = ['calendarizada', 'en_transito', 'entregada'];
+const ESTADOS_PROGRAMADOS = ['calendarizada', 'en_transito', 'entregada', 'finalizada'];
 /** Estados que esperan ser programados (columna "Por programar"). */
 const ESTADOS_POR_PROGRAMAR = ['priorizada', 'asignada'];
 

@@ -159,6 +159,12 @@ export class NotificacionService {
     return [...porId.values()];
   }
 
+  /** Logística de las zonas de varias sucursales (la que pide y la de salida), sin repetir. */
+  static async logisticaDeSucursales(sucursalIds: number[]): Promise<Destinatario[]> {
+    const listas = await Promise.all([...new Set(sucursalIds)].map((id) => NotificacionService.logisticaDeSucursal(id)));
+    return [...new Map(listas.flat().map((d) => [d.id, d])).values()];
+  }
+
   /** Usuarios de Logística asignados a la zona de una sucursal. */
   static async logisticaDeSucursal(sucursalId: number | null | undefined): Promise<Destinatario[]> {
     if (!sucursalId) return [];
@@ -420,7 +426,7 @@ export class NotificacionService {
       usa('jefe_recepcion') ? NotificacionService.jefesDeSucursal(sucursalRecepcion) : vacio,
       usa('jefe_ubicacion') ? NotificacionService.jefesDeSucursales(ubicacionesDe(sol)) : vacio,
       usa('logistica_encargado') ? NotificacionService.usuariosPorIds([sol.logistica_id]) : vacio,
-      zona ? NotificacionService.logisticaDeSucursal(sol.sucursal) : vacio,
+      zona ? NotificacionService.logisticaDeSucursales([sol.sucursal, ...origenesDe(sol)]) : vacio,
     ]);
     return {
       ejecutivo,
@@ -471,6 +477,7 @@ export class NotificacionService {
         transportista: sol.transportista?.nombre ?? null,
         retiroEn: conCorreo && EVENTOS_CON_RETIRO.has(evento) ? await nombresSucursales(ubicacionesDe(sol)) : null,
         estado: sol.estado,
+        esEvento: sol.tipo_solicitud === 'evento',
         ...extra,
       };
 
@@ -629,6 +636,11 @@ export class NotificacionService {
     if (error) console.error('Error al marcar las notificaciones como leídas:', error);
     return !error;
   }
+}
+
+/** Sucursales de las que salen los vehículos de la solicitud. */
+function origenesDe(sol: SolicitudLista): number[] {
+  return sol.vehiculos.map((v) => v.sucursal_origen).filter((id): id is number => typeof id === 'number');
 }
 
 /** Sucursales donde están los vehículos de la solicitud, sin repetir. */

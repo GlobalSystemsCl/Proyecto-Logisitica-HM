@@ -141,10 +141,28 @@ describe('recalendarizarSolicitud', () => {
     expect(admin.callsTo('solicitud')).toHaveLength(0);
   });
 
-  it('should_reject_when_new_date_equals_current_date', async () => {
+  it('should_reject_when_neither_date_nor_transport_change', async () => {
     admin.results.solicitud = [fila(minimo({ estado: 'calendarizada', fecha_tentativa_despacho: '2026-10-15T00:00:00Z' }))];
     const res = await SolicitudesService.recalendarizarSolicitud('s-1', '2026-10-15', USUARIO_ID);
-    expect(res).toEqual({ success: false, error: 'La nueva fecha es igual a la fecha programada.' });
+    expect(res).toEqual({ success: false, error: 'No hay cambios: elige otra fecha, otro camión u otro transportista.' });
+  });
+
+  it('should_change_only_transport_without_counting_as_reschedule_when_date_is_the_same', async () => {
+    admin.results.solicitud = [
+      fila(minimo({ estado: 'calendarizada', fecha_tentativa_despacho: '2026-10-15T00:00:00Z', transportista_id: 'tr-1' })),
+      fila([{ id: 's-1' }]),
+    ];
+    admin.results.camion = [fila({ conductor_nombre: 'Ana', activo: true, transportista_id: 'tr-2', empresa: { activo: true } })];
+    const auditoria = spyAuditoria();
+
+    const res = await SolicitudesService.recalendarizarSolicitud('s-1', '2026-10-15', USUARIO_ID, null, { patente: 'WXYZ99', conductorNombre: null });
+
+    expect(res).toMatchObject({ success: true, soloTransporte: true });
+    expect(admin.callsTo('solicitud')).toContainEqual([
+      'update',
+      { transportista_id: 'tr-2', patente_camion: 'WXYZ99', conductor_nombre: 'Ana' },
+    ]);
+    expect(auditoria.mock.calls[0][3]).toBe('cambio_transporte');
   });
 
   it('should_store_null_reason_when_none_is_given', async () => {

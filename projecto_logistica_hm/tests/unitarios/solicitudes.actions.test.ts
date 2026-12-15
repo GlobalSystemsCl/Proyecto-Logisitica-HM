@@ -14,6 +14,11 @@ const svc = {
   getSolicitudIdDeDocumento: vi.fn(),
   agregarObservacion: vi.fn(async () => ({ success: true })),
   cancelarSolicitud: vi.fn(async () => ({ success: true })),
+  cambiarVehiculo: vi.fn(async () => ({ success: true, solicitudId: 's-1', detalle: 'Cambio de vehículo: A por B.' })),
+  registrarRegresoEvento: vi.fn(async () => ({ success: true })),
+  getSucursalesOrigen: vi.fn(async () => []),
+  desasignarEncargado: vi.fn<() => Promise<{ success: boolean; error?: string }>>(async () => ({ success: true })),
+  getSolicitudIdDeReserva: vi.fn(),
   getCooldownsInsistencia: vi.fn(async () => ({ 's-1': 5, 's-2': null })),
 };
 const getUsuarioDetalleById = vi.fn();
@@ -316,5 +321,56 @@ describe('getCooldownsInsistenciaAction', () => {
     getCurrentUserProfile.mockResolvedValue(null);
     expect(await actions.getCooldownsInsistenciaAction(['s-1'])).toEqual({});
     expect(svc.getCooldownsInsistencia).not.toHaveBeenCalled();
+  });
+});
+
+describe('cambiarVehiculoAction', () => {
+  it('should_change_vehicle_when_admin_requests_it', async () => {
+    getCurrentUserProfile.mockResolvedValue(perfil({ id: 'a-1', rol: 'administrador' }));
+    svc.getSolicitudById.mockResolvedValue(solicitud());
+    svc.getSolicitudIdDeReserva.mockResolvedValue('s-1');
+
+    expect((await actions.cambiarVehiculoAction('sv-1', 'v-9')).success).toBe(true);
+    expect(svc.cambiarVehiculo).toHaveBeenCalledWith('sv-1', 'v-9', 'a-1');
+    expect(svc.agregarObservacion).toHaveBeenCalledWith('s-1', 'a-1', 'Cambio de vehículo: A por B.');
+  });
+
+  it('should_reject_when_user_is_ejecutivo_or_vehicle_is_missing', async () => {
+    getCurrentUserProfile.mockResolvedValue(perfil());
+    expect((await actions.cambiarVehiculoAction('sv-1', 'v-9')).error).toContain('No tienes permisos');
+    getCurrentUserProfile.mockResolvedValue(perfil({ rol: 'administrador' }));
+    expect((await actions.cambiarVehiculoAction('sv-1', '')).error).toBe('Elige el vehículo nuevo.');
+    expect(svc.cambiarVehiculo).not.toHaveBeenCalled();
+  });
+});
+
+describe('desasignarEncargadoAction', () => {
+  it('should_release_request_when_admin_requests_it', async () => {
+    getCurrentUserProfile.mockResolvedValue(perfil({ id: 'a-1', rol: 'administrador' }));
+    svc.getSolicitudById.mockResolvedValue(solicitud({ estado: 'asignada' }));
+
+    expect((await actions.desasignarEncargadoAction('s-1')).success).toBe(true);
+    expect(svc.desasignarEncargado).toHaveBeenCalledWith('s-1', 'a-1');
+  });
+
+  it('should_reject_when_user_is_jefe_local', async () => {
+    getCurrentUserProfile.mockResolvedValue(perfil({ rol: 'jefe_local' }));
+    expect((await actions.desasignarEncargadoAction('s-1')).success).toBe(false);
+    expect(svc.desasignarEncargado).not.toHaveBeenCalled();
+  });
+});
+
+describe('registrarRegresoEventoAction', () => {
+  it('should_register_return_when_jefe_local_of_the_branch_requests_it', async () => {
+    getCurrentUserProfile.mockResolvedValue(perfil({ id: 'jl-1', rol: 'jefe_local' }));
+    svc.getSolicitudById.mockResolvedValue(solicitud({ estado: 'entregada', tipo_solicitud: 'evento', sucursal_destino: null }));
+    expect((await actions.registrarRegresoEventoAction('s-1', 109)).success).toBe(true);
+    expect(svc.registrarRegresoEvento).toHaveBeenCalledWith('s-1', 109, 'jl-1');
+  });
+
+  it('should_reject_when_user_is_ejecutivo', async () => {
+    getCurrentUserProfile.mockResolvedValue(perfil());
+    expect((await actions.registrarRegresoEventoAction('s-1', 109)).success).toBe(false);
+    expect(svc.registrarRegresoEvento).not.toHaveBeenCalled();
   });
 });

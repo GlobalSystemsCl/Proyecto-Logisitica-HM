@@ -31,6 +31,11 @@ const accionConfig: Record<string, { label: string; color: string }> = {
   importacion: { label: 'Importación CSV', color: 'bg-neutral-100 text-neutral-700 border border-neutral-300' },
   reversion_importacion: { label: 'Importación revertida', color: 'bg-red-50 text-red-700 border border-red-200' },
   recalendarizacion: { label: 'Reprogramación', color: 'bg-amber-50 text-amber-800 border border-amber-200' },
+  cambio_transporte: { label: 'Cambio de transporte', color: 'bg-amber-50 text-amber-800 border border-amber-200' },
+  cambio_vehiculo: { label: 'Cambio de vehículo', color: 'bg-neutral-200 text-neutral-900' },
+  regreso_evento: { label: 'Regreso de evento', color: 'bg-neutral-900 text-white' },
+  desasignacion_logistica: { label: 'Soltada por Logística', color: 'bg-neutral-100 text-neutral-700 border border-neutral-300' },
+  cancelacion: { label: 'Cancelación', color: 'bg-red-50 text-red-700 border border-red-200' },
   cancelacion_transito: { label: 'Cancelación en tránsito', color: 'bg-red-50 text-red-700 border border-red-200' },
   recepcion: { label: 'Recepción', color: 'bg-green-50 text-green-700 border border-green-200' },
   // Prueba final 2026-11-16: el resto de las acciones que registra la app se mostraban en crudo.

@@ -77,7 +77,8 @@ export interface CreateSolicitudData {
   sucursal: string;
   tipo_solicitud: TipoSolicitud;
   fecha_limite?: string;
-  vehiculo_ids?: string[];
+  /** Cada solicitud lleva un solo vehículo. */
+  vehiculo_id?: string;
   sucursal_destino?: string;
   direccion_evento?: string;
   titulo_evento?: string;
@@ -168,10 +169,10 @@ export async function createSolicitudAction(data: CreateSolicitudData) {
 
     const estadoInicial = profile.rol === 'jefe_local' ? 'aprobada' : 'pendiente_aprobacion';
 
-    const vehiculoIds = (data.vehiculo_ids || []).filter((v) => typeof v === 'string' && v.length > 0);
+    const vehiculoId = typeof data.vehiculo_id === 'string' ? data.vehiculo_id.trim() : '';
 
-    if (vehiculoIds.length === 0) {
-      return { success: false, error: 'Debes seleccionar al menos un vehículo: una solicitud no puede existir sin vehículos.' };
+    if (!vehiculoId) {
+      return { success: false, error: 'Debes seleccionar un vehículo: una solicitud no puede existir sin vehículo.' };
     }
 
     const result = await SolicitudesService.createSolicitud(
@@ -187,7 +188,7 @@ export async function createSolicitudAction(data: CreateSolicitudData) {
         titulo_evento: data.tipo_solicitud === 'evento' ? data.titulo_evento?.trim() : null,
         observacion: data.observacion?.trim() || null,
       },
-      vehiculoIds,
+      vehiculoId,
       profile.id
     );
 
@@ -466,41 +467,30 @@ export async function eliminarSolicitudAction(id: string) {
   }
 }
 
-export async function agregarVehiculoAction(solicitudId: string, vehiculoId: string) {
+/** Reemplaza el vehículo de la solicitud (cada una lleva uno solo). */
+export async function cambiarVehiculoAction(solicitudVehiculoId: string, nuevoVehiculoId: string) {
   try {
     const profile = await requireProfile();
 
     if (profile.rol !== 'administrador' && profile.rol !== 'jefe_local' && profile.rol !== 'logistica') {
       return { success: false, error: 'No tienes permisos para gestionar vehículos.' };
     }
-
-    await requireSolicitudAccess(profile, solicitudId);
-
-    const result = await SolicitudesService.agregarVehiculo(solicitudId, vehiculoId, profile.id);
-    if (!result.success) return { success: false, error: result.error };
-
-    revalidarSolicitudes();
-    return { success: true, message: 'Vehículo reservado para esta solicitud.' };
-  } catch (err: unknown) {
-    return { success: false, error: mensajeErrorUsuario(err, 'Error inesperado') };
-  }
-}
-
-export async function quitarVehiculoAction(solicitudVehiculoId: string) {
-  try {
-    const profile = await requireProfile();
-
-    if (profile.rol !== 'administrador' && profile.rol !== 'jefe_local' && profile.rol !== 'logistica') {
-      return { success: false, error: 'No tienes permisos para gestionar vehículos.' };
-    }
+    if (!nuevoVehiculoId) return { success: false, error: 'Elige el vehículo nuevo.' };
 
     await requireSolicitudVehiculoAccess(profile, solicitudVehiculoId);
 
-    const result = await SolicitudesService.quitarVehiculo(solicitudVehiculoId, profile.id);
+    const result = await SolicitudesService.cambiarVehiculo(solicitudVehiculoId, nuevoVehiculoId, profile.id);
     if (!result.success) return { success: false, error: result.error };
 
+    // Queda como observación y avisa en la campana al ejecutivo, al jefe y a la Logística asignada.
+    if (result.solicitudId && result.detalle) {
+      const obs = await SolicitudesService.agregarObservacion(result.solicitudId, profile.id, result.detalle);
+      if (!obs.success) console.error('No se pudo guardar la observación del cambio de vehículo:', obs.error);
+      notificar('nueva_observacion', result.solicitudId, profile.id, { mensaje: result.detalle });
+    }
+
     revalidarSolicitudes();
-    return { success: true, message: 'Reserva retirada.' };
+    return { success: true, message: 'Vehículo de la solicitud cambiado.' };
   } catch (err: unknown) {
     return { success: false, error: mensajeErrorUsuario(err, 'Error inesperado') };
   }
@@ -798,9 +788,10 @@ export async function recalendarizarSolicitudAction(
     notificar('solicitud_recalendarizada', solicitudId, profile.id, {
       fechaAnterior: result.fechaAnterior ? formatFecha(result.fechaAnterior) : null,
       motivo: motivo?.trim() || null,
+      soloTransporte: result.soloTransporte ?? false,
     });
     revalidarSolicitudes();
-    return { success: true, message: 'Traslado reprogramado.' };
+    return { success: true, message: result.soloTransporte ? 'Transporte actualizado.' : 'Traslado reprogramado.' };
   } catch (err: unknown) {
     return { success: false, error: mensajeErrorUsuario(err, 'Error inesperado') };
   }
@@ -858,6 +849,31 @@ export async function finalizarSolicitudAction(solicitudId: string) {
   }
 }
 
+/**
+ * Registra que el vehículo volvió de un evento y en qué sucursal quedó. El
+ * jefe de local que pidió el evento, Logística de la zona o el administrador.
+ */
+export async function registrarRegresoEventoAction(solicitudId: string, ubicacionId: number) {
+  try {
+    const profile = await requireProfile();
+    requireRole(
+      profile,
+      ['jefe_local', 'logistica', 'administrador'],
+      'Solo el Jefe de Local, Logística o el Administrador registran el regreso de un evento.'
+    );
+    await requireSolicitudAccess(profile, solicitudId);
+
+    const result = await SolicitudesService.registrarRegresoEvento(solicitudId, Number(ubicacionId), profile.id);
+    if (!result.success) return { success: false, error: result.error };
+
+    notificar('solicitud_finalizada', solicitudId, profile.id);
+    revalidarSolicitudes();
+    return { success: true, message: 'Regreso registrado: el vehículo queda disponible.' };
+  } catch (err: unknown) {
+    return { success: false, error: mensajeErrorUsuario(err, 'Error inesperado') };
+  }
+}
+
 // ---------------------------------------------------------------------------
 // DEV 2 — Asignación de encargado de Logística
 // ---------------------------------------------------------------------------
@@ -886,6 +902,23 @@ export async function asignarEncargadoAction(solicitudId: string, logisticaId?: 
 
     revalidarSolicitudes();
     return { success: true, message: 'Solicitud asignada a Logística.' };
+  } catch (err: unknown) {
+    return { success: false, error: mensajeErrorUsuario(err, 'Error inesperado') };
+  }
+}
+
+/** Logística (o admin) suelta una solicitud asignada: vuelve al final de la cola. */
+export async function desasignarEncargadoAction(solicitudId: string) {
+  try {
+    const profile = await requireProfile();
+    requireRole(profile, ['logistica', 'administrador'], 'Solo Logística o el Administrador pueden soltar la solicitud.');
+    await requireSolicitudAccess(profile, solicitudId);
+
+    const result = await SolicitudesService.desasignarEncargado(solicitudId, profile.id);
+    if (!result.success) return { success: false, error: result.error };
+
+    revalidarSolicitudes();
+    return { success: true, message: 'Solicitud devuelta a la cola.' };
   } catch (err: unknown) {
     return { success: false, error: mensajeErrorUsuario(err, 'Error inesperado') };
   }

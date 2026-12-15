@@ -172,7 +172,7 @@ describe('calendarizarSolicitud: encargado de logística (brecha 008)', () => {
     admin.results.solicitud = [fila(minimo({ estado: 'asignada', logistica_id: 'log-a' })), fila([{ id: 's-1' }])];
     spyRegistrarAuditoria();
 
-    await SolicitudesService.calendarizarSolicitud('s-1', '2026-10-10', 'log-b', 'logistica');
+    await SolicitudesService.calendarizarSolicitud('s-1', '2026-10-10', 'admin-1', 'administrador');
 
     expect(cambiosDelUpdate().logistica_id).toBe('log-a');
   });
@@ -207,6 +207,19 @@ describe('getSolicitudesFiltradas para logística (brecha 024)', () => {
     expect(res).toEqual([]);
     expect(admin.callsTo('sucursal')).toContainEqual(['in', 'zona_id', [7]]);
     expect(admin.callsTo('solicitud')).toContainEqual(['in', 'sucursal', [1, 3]]);
+    expect(admin.callsTo('solicitud')).toContainEqual(['in', 'salida.sucursal_origen', [1, 3]]);
+  });
+
+  it('should_merge_requests_by_requesting_and_departure_zone_without_duplicates', async () => {
+    const f = (id: string, fecha: string) => ({ id, sucursal: 1, numero: 1, codigo_sucursal: '119B', fecha_creacion: fecha, solicitud_vehiculo: [] });
+    admin.results.usuario_zona = [fila([{ zona_id: 7, zona: { id: 7, nombre: 'Norte' } }])];
+    admin.results.sucursal = [fila([{ id: 1 }])];
+    admin.results.solicitud = [fila([f('a', '2026-12-01'), f('b', '2026-12-03')]), fila([f('b', '2026-12-03'), f('c', '2026-12-02')])];
+
+    const res = await SolicitudesService.getSolicitudesFiltradas('log-1', 'logistica');
+
+    expect(res.map((s) => s.id)).toEqual(['b', 'c', 'a']);
+    expect(res[0].codigo_sucursal).toBe('119B');
   });
 
   it('should_return_empty_without_querying_solicitudes_when_zones_have_no_branches', async () => {

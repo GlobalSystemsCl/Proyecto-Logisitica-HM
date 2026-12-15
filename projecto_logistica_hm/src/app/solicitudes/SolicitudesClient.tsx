@@ -17,6 +17,7 @@ import {
   Flag,
   BellRing,
   UserCheck,
+  Undo2,
   Paperclip,
   Truck,
 } from 'lucide-react';
@@ -26,10 +27,12 @@ import {
   getEjecutivosPorSucursalAction,
   recibirSolicitudAction,
   finalizarSolicitudAction,
+  registrarRegresoEventoAction,
   insistirSolicitudAction,
   getCooldownInsistenciaAction,
   getCooldownsInsistenciaAction,
   asignarEncargadoAction,
+  desasignarEncargadoAction,
   subirDocumentosSolicitudAction,
 } from '@/app/actions/solicitudes.actions';
 import {
@@ -54,11 +57,14 @@ import { UsuarioNombreBoton } from '@/components/usuario-info-modal';
 import SolicitudDetalleModal from '@/components/SolicitudDetalleModal';
 import BadgeEvento from '@/components/BadgeEvento';
 import PanelEjecutivo from '@/components/PanelEjecutivo';
-import { confirmacionEntregaCliente, ETIQUETA_FECHA_LIMITE, ETIQUETA_TIPO_SOLICITUD } from '@/lib/textos';
+import { confirmacionEntregaCliente, etiquetaEstadoEvento, ETIQUETA_FECHA_LIMITE, ETIQUETA_TIPO_SOLICITUD } from '@/lib/textos';
 import { iniciadorId, iniciadorNombre } from '@/lib/iniciador';
 import { codigoSolicitud } from '@/lib/codigoSolicitud';
 import { tieneUbicacion } from '@/lib/vehiculo';
-import { MENSAJE_MEZCLA_SUCURSAL, clasificarVenta } from '@/lib/ventaSucursal';
+import { clasificarVenta } from '@/lib/ventaSucursal';
+import { ESTADOS_PRE_DESPACHO } from '@/lib/estadosSolicitud';
+import { semaforoFechaLimite } from '@/lib/atraso';
+import { RegresoEventoModal } from '@/components/ModalesTraslado';
 import { errorFechaMinimaEntrega, fechaMinimaEntrega, zonasPorSucursal } from '@/lib/tiemposTraslado';
 import { mensajeVehiculoOcupado } from '@/lib/vehiculoOcupado';
 import { ACEPTA_DOCUMENTOS, TEXTO_FORMATOS_DOCUMENTO, revisarArchivoElegido } from '@/lib/archivos';
@@ -87,13 +93,6 @@ const estadoConfig: Record<EstadoSolicitud, { label: string; color: string }> = 
 /** Labels de UI del tipo de solicitud (el enum `tipo_solicitud` no cambia). */
 const tipoLabel = ETIQUETA_TIPO_SOLICITUD;
 
-const PRE_DESPACHO: EstadoSolicitud[] = [
-  'pendiente_aprobacion',
-  'aprobada',
-  'pendiente',
-  'priorizada',
-];
-
 /** Estados en los que el Ejecutivo puede insistir (pre-despacho operativo). */
 const ESTADOS_INSISTIBLES: EstadoSolicitud[] = [
   'pendiente_aprobacion',
@@ -115,15 +114,11 @@ const ESTADOS_TERMINADOS: EstadoSolicitud[] = [
  *   completada -> flujo terminado, sin marca
  *   normal     -> más de 2 días de margen
  *   proxima    -> vence en ≤ 2 días (borde ámbar)
- *   atrasada   -> ya venció (borde rojo)
+ *   atrasada   -> venció ayer o antes (borde rojo)
  */
 export function getEstadoAtraso(sol: SolicitudLista): 'normal' | 'proxima' | 'atrasada' | 'completada' {
   if (ESTADOS_TERMINADOS.includes(sol.estado)) return 'completada';
-  if (!sol.fecha_limite) return 'normal';
-  const diff = (new Date(sol.fecha_limite).getTime() - Date.now()) / 86_400_000;
-  if (diff < 0) return 'atrasada';
-  if (diff <= 2) return 'proxima';
-  return 'normal';
+  return semaforoFechaLimite(sol.fecha_limite, hoyISO());
 }
 
 export const BORDE_ATRASO: Record<'normal' | 'proxima' | 'atrasada' | 'completada', string> = {
@@ -191,6 +186,7 @@ export default function SolicitudesClient({
     () => (solicitudInicialId ? solicitudes.find((s) => s.id === solicitudInicialId) ?? null : null)
   );
   const [cancelTarget, setCancelTarget] = useState<SolicitudLista | null>(null);
+  const [regresoTarget, setRegresoTarget] = useState<SolicitudLista | null>(null);
 
   const [sucursalSel, setSucursalSel] = useState('');
   const [prevSucursalViewer, setPrevSucursalViewer] = useState<number | null>(viewer.sucursal_id);
@@ -273,28 +269,26 @@ export default function SolicitudesClient({
 
   const sinUbicacion = useMemo(() => vehiculos.filter((v) => !tieneUbicacion(v)).length, [vehiculos]);
 
-  // R1: una venta con todos sus vehículos ya en la sucursal de destino no lleva traslado; mezclar no se permite.
-  const claseVentaForm = useMemo(() => {
-    const ubicacionPorId = new Map(vehiculos.map((v) => [v.id, v.ubicacion]));
-    return clasificarVenta(
-      tipoSel,
-      Number(sucursalDestinoSel) || null,
-      Array.from(selectedVehiculos).map((id) => ubicacionPorId.get(id))
-    );
-  }, [vehiculos, tipoSel, sucursalDestinoSel, selectedVehiculos]);
+  // Cada solicitud lleva un solo vehículo: el conjunto tiene a lo más uno.
+  const vehiculoElegido = useMemo(() => {
+    const [id] = selectedVehiculos;
+    return vehiculos.find((v) => v.id === id) ?? null;
+  }, [vehiculos, selectedVehiculos]);
 
-  // Tiempos de traslado: la fecha no puede ser anterior a lo que tarda el vehículo más lejano.
+  // R1: una venta cuyo vehículo ya está en la sucursal de destino no lleva traslado.
+  const claseVentaForm = clasificarVenta(tipoSel, Number(sucursalDestinoSel) || null, vehiculoElegido?.ubicacion);
+
+  // Tiempos de traslado: la fecha no puede ser anterior a lo que tarda el vehículo en llegar.
   const minimaEntrega = useMemo(() => {
     if (claseVentaForm === 'sin_traslado') return null;
-    const ubicacionPorId = new Map(vehiculos.map((v) => [v.id, v.ubicacion]));
     const destino = tipoSel === 'venta' ? Number(sucursalDestinoSel) || null : Number(sucursalSel) || null;
     return fechaMinimaEntrega(
-      Array.from(selectedVehiculos).map((id) => ubicacionPorId.get(id)),
+      [vehiculoElegido?.ubicacion],
       destino,
       zonasPorSucursal(sucursales),
       hoyISO()
     );
-  }, [vehiculos, sucursales, tipoSel, sucursalDestinoSel, sucursalSel, selectedVehiculos, claseVentaForm]);
+  }, [sucursales, tipoSel, sucursalDestinoSel, sucursalSel, vehiculoElegido, claseVentaForm]);
 
   const vehiculosFiltrados = useMemo(() => {
     const term = vehiculoSearch.trim().toLowerCase();
@@ -412,11 +406,17 @@ export default function SolicitudesClient({
   }
 
   function puedeFinalizar(sol: SolicitudLista): boolean {
-    if (sol.estado !== 'entregada') return false;
+    if (sol.estado !== 'entregada' || sol.tipo_solicitud === 'evento') return false;
     if (esAdmin) return true;
     if (esJefeLocal) return enSucursalRecepcion(sol);
     if (esEjecutivo) return sol.ejecutivo_id === viewer.id;
     return false;
+  }
+
+  /** Evento: el vehículo sigue ocupado hasta registrar a qué sucursal volvió. */
+  function puedeRegistrarRegreso(sol: SolicitudLista): boolean {
+    if (sol.estado !== 'entregada' || sol.tipo_solicitud !== 'evento') return false;
+    return esAdmin || esLogistica || (esJefeLocal && enSucursalRecepcion(sol));
   }
 
   /** Logística/admin auto-asignan el encargado desde Aprobada o Priorizada. */
@@ -517,10 +517,6 @@ export default function SolicitudesClient({
       setCreateError('Debes seleccionar un vehículo: una solicitud no puede existir sin vehículo.');
       return;
     }
-    if (claseVentaForm === 'mixta') {
-      setCreateError(MENSAJE_MEZCLA_SUCURSAL);
-      return;
-    }
     const errorPlazo = errorFechaMinimaEntrega(fechaLimite, minimaEntrega);
     if (errorPlazo) {
       setCreateError(errorPlazo);
@@ -534,7 +530,7 @@ export default function SolicitudesClient({
         sucursal: sucursalSel,
         tipo_solicitud: tipoSel,
         fecha_limite: fechaLimite,
-        vehiculo_ids: Array.from(selectedVehiculos),
+        vehiculo_id: vehiculoElegido?.id,
         sucursal_destino: tipoSel === 'venta' ? sucursalDestinoSel : undefined,
         direccion_evento: tipoSel === 'evento' ? direccionEvento : undefined,
         titulo_evento: tipoSel === 'evento' ? tituloEvento : undefined,
@@ -644,6 +640,26 @@ export default function SolicitudesClient({
     }
   }
 
+  async function handleSoltar(sol: SolicitudLista) {
+    const ok = await confirmar({
+      titulo: 'Soltar solicitud',
+      mensaje: `La solicitud ${codigoSolicitud(sol)} queda sin Logística asignada y vuelve al final de la cola de su sucursal.`,
+      textoConfirmar: 'Soltar',
+    });
+    if (!ok) return;
+    setIsSubmitting(true);
+    try {
+      const result = await desasignarEncargadoAction(sol.id);
+      if (!result.success) {
+        setFeedback({ type: 'error', message: result.error || 'No se pudo soltar la solicitud.' });
+      } else {
+        setFeedback({ type: 'success', message: result.message || 'Solicitud devuelta a la cola.' });
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
   /** Estado, prioridad y atraso de una solicitud: lo comparten la tabla y las tarjetas móviles. */
   function celdaEstado(sol: SolicitudLista) {
     const estado = estadoConfig[sol.estado];
@@ -662,7 +678,7 @@ export default function SolicitudesClient({
           </button>
         ) : (
           <span className={`inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-semibold border ${estado.color}`}>
-            {estado.label}
+            {etiquetaEstadoEvento(sol.tipo_solicitud, sol.estado) ?? estado.label}
           </span>
         )}
         {puedeVerPrioridad && sol.posicion_prioridad !== null && sol.posicion_prioridad !== undefined && (
@@ -714,6 +730,16 @@ export default function SolicitudesClient({
             <UserCheck className="w-3.5 h-3.5" /> Asignarme
           </button>
         )}
+        {sol.estado === 'asignada' && (esAdmin || esLogistica) && (
+          <button
+            onClick={() => handleSoltar(sol)}
+            disabled={isSubmitting}
+            title="Quitar la asignación y devolverla a la cola"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-white text-neutral-700 border border-neutral-300 hover:border-neutral-900 hover:text-neutral-900 transition-colors cursor-pointer disabled:opacity-40"
+          >
+            <Undo2 className="w-3.5 h-3.5" /> Soltar
+          </button>
+        )}
         {puedeRecibir(sol) && (
           <button
             onClick={() => handleRecibir(sol)}
@@ -722,6 +748,16 @@ export default function SolicitudesClient({
             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-white text-neutral-700 border border-neutral-300 hover:border-neutral-900 hover:text-neutral-900 transition-colors cursor-pointer disabled:opacity-40"
           >
             <PackageCheck className="w-3.5 h-3.5" /> Recibir
+          </button>
+        )}
+        {puedeRegistrarRegreso(sol) && (
+          <button
+            onClick={() => setRegresoTarget(sol)}
+            disabled={isSubmitting}
+            title="Registrar que el vehículo volvió del evento"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-white bg-green-700 hover:bg-green-800 transition-colors cursor-pointer disabled:opacity-40"
+          >
+            <Undo2 className="w-3.5 h-3.5" /> Registrar regreso
           </button>
         )}
         {puedeFinalizar(sol) && (
@@ -1384,7 +1420,7 @@ export default function SolicitudesClient({
                           v.reservado_en_activa
                             ? (e) => {
                                 e.preventDefault();
-                                void avisar(mensajeVehiculoOcupado(v, correosAdministradores), 'Vehículo en una solicitud');
+                                void avisar(mensajeVehiculoOcupado(v, correosAdministradores), 'Vehículo ocupado');
                               }
                             : undefined
                         }
@@ -1422,9 +1458,6 @@ export default function SolicitudesClient({
                     El vehículo elegido ya está en la sucursal de destino: no requiere traslado. Al aprobarse, la solicitud
                     quedará lista para entregar al cliente, sin pasar por Logística.
                   </p>
-                )}
-                {claseVentaForm === 'mixta' && (
-                  <p className="text-xs text-red-800 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{MENSAJE_MEZCLA_SUCURSAL}</p>
                 )}
 
                 {vehiculoError && selectedVehiculos.size === 0 && (
@@ -1547,8 +1580,8 @@ export default function SolicitudesClient({
             setDetailTarget(null);
             setCancelTarget(sol);
           }}
-          puedeCancelar={PRE_DESPACHO.includes(detailTarget.estado) && puedeGestionar(detailTarget)}
-          puedeGestionarVehiculos={PRE_DESPACHO.includes(detailTarget.estado) && puedeGestionar(detailTarget)}
+          puedeCancelar={ESTADOS_PRE_DESPACHO.includes(detailTarget.estado) && puedeGestionar(detailTarget)}
+          puedeGestionarVehiculos={!esEjecutivo && puedeGestionar(detailTarget)}
           currentUserId={viewer.id}
           currentUserRol={viewer.rol}
           onCrearNueva={
@@ -1560,6 +1593,22 @@ export default function SolicitudesClient({
                 }
               : undefined
           }
+        />
+      )}
+
+      {regresoTarget && (
+        <RegresoEventoModal
+          subtitulo={`${codigoSolicitud(regresoTarget)} · ${regresoTarget.titulo_evento ?? 'Evento'}`}
+          sucursales={sucursales.map((s) => ({ id: s.id, nombre: s.nombre ?? null }))}
+          ubicacionInicial={regresoTarget.vehiculos[0]?.sucursal_origen ?? regresoTarget.sucursal}
+          onCerrar={() => setRegresoTarget(null)}
+          onConfirmar={async (ubicacionId) => {
+            const result = await registrarRegresoEventoAction(regresoTarget.id, ubicacionId);
+            if (!result.success) return result.error ?? 'No se pudo registrar el regreso.';
+            setRegresoTarget(null);
+            setFeedback({ type: 'success', message: result.message || 'Regreso registrado.' });
+            return null;
+          }}
         />
       )}
 

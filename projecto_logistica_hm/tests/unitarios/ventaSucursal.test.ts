@@ -1,8 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  MENSAJE_MEZCLA_SUCURSAL,
   clasificarVenta,
-  errorAgregarVehiculo,
+  errorCambiarVehiculo,
   estadoAlAprobar,
   mensajeSolicitudAprobada,
   mensajeSolicitudCreada,
@@ -13,22 +12,18 @@ beforeEach(() => {
 });
 
 describe('clasificarVenta', () => {
-  it('should_be_without_transfer_when_every_vehicle_is_at_destination', () => {
-    expect(clasificarVenta('venta', 101, [101, 101])).toBe('sin_traslado');
+  it('should_be_without_transfer_when_the_vehicle_is_at_destination', () => {
+    expect(clasificarVenta('venta', 101, 101)).toBe('sin_traslado');
   });
 
-  it('should_need_transfer_when_no_vehicle_is_at_destination', () => {
-    expect(clasificarVenta('venta', 101, [102, 103])).toBe('con_traslado');
+  it('should_need_transfer_when_the_vehicle_is_elsewhere', () => {
+    expect(clasificarVenta('venta', 101, 102)).toBe('con_traslado');
   });
 
-  it('should_be_mixed_when_only_some_are_at_destination', () => {
-    expect(clasificarVenta('venta', 101, [101, 102])).toBe('mixta');
-  });
-
-  it('should_always_need_transfer_for_events_missing_destination_or_no_vehicles', () => {
-    expect(clasificarVenta('evento', 101, [101])).toBe('con_traslado');
-    expect(clasificarVenta('venta', null, [101])).toBe('con_traslado');
-    expect(clasificarVenta('venta', 101, [])).toBe('con_traslado');
+  it('should_always_need_transfer_for_events_missing_destination_or_no_vehicle', () => {
+    expect(clasificarVenta('evento', 101, 101)).toBe('con_traslado');
+    expect(clasificarVenta('venta', null, 101)).toBe('con_traslado');
+    expect(clasificarVenta('venta', 101, undefined)).toBe('con_traslado');
   });
 });
 
@@ -39,16 +34,16 @@ describe('estadoAlAprobar', () => {
   });
 });
 
-describe('errorAgregarVehiculo', () => {
+describe('errorCambiarVehiculo', () => {
   it('should_only_allow_vehicles_at_destination_in_a_request_without_transfer', () => {
-    expect(errorAgregarVehiculo(true, 'venta', 101, 101)).toBeNull();
-    expect(errorAgregarVehiculo(true, 'venta', 101, 102)).toContain('no requiere traslado');
+    expect(errorCambiarVehiculo(true, 'venta', 101, 101)).toBeNull();
+    expect(errorCambiarVehiculo(true, 'venta', 101, 102)).toContain('no requiere traslado');
   });
 
   it('should_reject_vehicles_at_destination_in_a_request_with_transfer', () => {
-    expect(errorAgregarVehiculo(false, 'venta', 101, 101)).toBe(MENSAJE_MEZCLA_SUCURSAL);
-    expect(errorAgregarVehiculo(false, 'venta', 101, 102)).toBeNull();
-    expect(errorAgregarVehiculo(false, 'evento', 101, 101)).toBeNull();
+    expect(errorCambiarVehiculo(false, 'venta', 101, 101)).toContain('crea otra solicitud');
+    expect(errorCambiarVehiculo(false, 'venta', 101, 102)).toBeNull();
+    expect(errorCambiarVehiculo(false, 'evento', 101, 101)).toBeNull();
   });
 });
 

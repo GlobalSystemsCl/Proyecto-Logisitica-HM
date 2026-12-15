@@ -153,6 +153,12 @@ export default function PanelEjecutivo({ solicitudes, onCrearNueva }: Props) {
                 <p className="text-xs text-neutral-500 truncate">{vehiculos(s)}</p>
                 <p className="text-[11px] text-neutral-400">Recepcionada el {formatFecha(s.fecha_recepcion ?? s.fecha_entrega)}</p>
               </div>
+              {s.tipo_solicitud === 'evento' ? (
+                <span className="text-[11px] text-neutral-500 text-right shrink-0">
+                  En el evento: el jefe de local
+                  <br />o Logística registra el regreso
+                </span>
+              ) : (
               <button
                 onClick={() => entregar(s)}
                 disabled={entregando !== null}
@@ -161,6 +167,7 @@ export default function PanelEjecutivo({ solicitudes, onCrearNueva }: Props) {
                 {entregando === s.id ? <Loader2 className="w-3 h-3 animate-spin" /> : <Flag className="w-3 h-3" />}
                 Entregar
               </button>
+              )}
             </li>
           ))}
         </PanelAcciones>

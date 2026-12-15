@@ -64,3 +64,15 @@ export function confirmacionEntregaCliente(codigo: string) {
     peligro: true,
   };
 }
+
+/**
+ * Nombre del estado en una solicitud de evento, donde no hay cliente: el
+ * vehículo está en el evento hasta que se registra su regreso. `null` si el
+ * estado se llama igual que en una venta.
+ */
+export function etiquetaEstadoEvento(tipo: string, estado: string): string | null {
+  if (tipo !== 'evento') return null;
+  if (estado === 'entregada') return 'En el evento';
+  if (estado === 'finalizada') return 'Regresó del evento';
+  return null;
+}

@@ -5,6 +5,7 @@ import { cuerpoFuncion, leerMigracion } from '../mocks/sql';
 import {
   SolicitudesService,
   ESTADOS_ACTIVOS_RESERVA,
+  ESTADOS_ACTIVOS_TRASLADO,
   ESTADOS_BLOQUEAN_VEHICULO,
   horasRestantesInsistencia,
   type SolicitudMinima,
@@ -138,8 +139,9 @@ describe('ESTADOS_BLOQUEAN_VEHICULO', () => {
   it('should_match_every_database_check_of_vehicle_availability', () => {
     // Hallazgos #1 y #44: la app y la BD deben bloquear los mismos estados.
     const sql = leerMigracion('migrations', '20261112140000_reserva_incluye_recepcionada.sql');
+    const vigente = leerMigracion('migrations', '20261215120000_un_vehiculo_por_solicitud.sql');
     for (const nombre of ['fn_validar_reserva_unica_vehiculo', 'fn_validar_vehiculo_trasladable', 'fn_vehiculos_disponibles_traslado']) {
-      const cuerpo = cuerpoFuncion(sql, nombre);
+      const cuerpo = cuerpoFuncion(vigente, nombre) || cuerpoFuncion(sql, nombre);
       const lista = cuerpo.match(/s\.estado in \(([^)]*)\)/)?.[1] ?? '';
       const enSql = [...lista.matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
       expect(enSql, nombre).toEqual([...ESTADOS_BLOQUEAN_VEHICULO]);
@@ -264,6 +266,7 @@ describe('SolicitudesService.getSolicitudes', () => {
       numero_guia: null,
       sucursal_origen: null,
       sucursal_origen_nombre: null,
+      sucursal_origen_zona_id: null,
       patente: 'ABC123',
       chasis: 'WBA3A5C50FF123456',
       marca: 'Toyota',
@@ -369,6 +372,19 @@ describe('SolicitudesService.getVehiculosInventario', () => {
 
     expect(res.find((v) => v.id === 'v1')?.solicitud_ocupante).toBe('119B-7');
     expect(res.find((v) => v.id === 'v2')?.solicitud_ocupante).toBeNull();
+  });
+
+  it('should_mark_vehicle_as_busy_when_it_is_in_an_internal_transfer', async () => {
+    admin.results.vehiculo = [
+      fila([{ id: 'v1', chasis: 'WBA3A5C50FF123456', patente: null, marca: 'BAIC', modelo: 'X35', anio: 2025, color: null, ubicacion: 135 }]),
+    ];
+    admin.results.solicitud_vehiculo = [fila([]), fila([])];
+    admin.results.traslado_interno_vehiculo = [fila([{ vehiculo_id: 'v1', traslado: { id: 't-1', numero: 15 } }])];
+
+    const [v] = await SolicitudesService.getVehiculosInventario();
+
+    expect(v).toMatchObject({ reservado_en_activa: true, solicitud_ocupante: null, traslado_ocupante: 'T-15' });
+    expect(admin.callsTo('traslado_interno_vehiculo')).toContainEqual(['in', 'traslado.estado', [...ESTADOS_ACTIVOS_TRASLADO]]);
   });
 
   it('should_treat_vehicles_of_received_requests_as_reserved_when_listing_inventory', async () => {
@@ -479,7 +495,7 @@ describe('SolicitudesService.createSolicitud', () => {
   it('should_reject_when_a_vehicle_has_no_origin_branch', async () => {
     vi.mocked(SolicitudesService.validarVehiculosConUbicacion).mockResolvedValue('sin ubicación');
     admin.results.solicitud_vehiculo = [fila([])];
-    const res = await SolicitudesService.createSolicitud({ sucursal: 1, tipo_solicitud: 'venta' }, ['v-1'], USUARIO_ID);
+    const res = await SolicitudesService.createSolicitud({ sucursal: 1, tipo_solicitud: 'venta' }, 'v-1', USUARIO_ID);
     expect(res).toEqual({ success: false, error: 'sin ubicación' });
     expect(admin.callsTo('solicitud').some((c) => c[0] === 'insert')).toBe(false);
   });
@@ -489,9 +505,9 @@ describe('SolicitudesService.createSolicitud', () => {
   });
 
   it('should_rechazar_sin_vehiculos', async () => {
-    const res = await SolicitudesService.createSolicitud({ sucursal: 1, tipo_solicitud: 'venta', ejecutivo_id: USUARIO_ID }, [], USUARIO_ID);
+    const res = await SolicitudesService.createSolicitud({ sucursal: 1, tipo_solicitud: 'venta', ejecutivo_id: USUARIO_ID }, '', USUARIO_ID);
     expect(res.success).toBe(false);
-    expect(res.error).toMatch(/al menos un vehículo/);
+    expect(res.error).toMatch(/seleccionar un vehículo/);
     expect(admin.calls).toHaveLength(0);
   });
 
@@ -511,7 +527,7 @@ describe('SolicitudesService.createSolicitud', () => {
         fecha_limite: ' 2026-02-01 ',
         observacion: ' entrega rápida ',
       },
-      ['v-1', 'v-2'],
+      'v-1',
       USUARIO_ID
     );
 
@@ -528,10 +544,7 @@ describe('SolicitudesService.createSolicitud', () => {
       creado_por: USUARIO_ID,
     });
     const svInsert = admin.callsTo('solicitud_vehiculo').find((c) => c[0] === 'insert');
-    expect(svInsert?.[1]).toEqual([
-      { solicitud_id: 's-nueva', vehiculo_id: 'v-1', disponibilidad: 'reservado' },
-      { solicitud_id: 's-nueva', vehiculo_id: 'v-2', disponibilidad: 'reservado' },
-    ]);
+    expect(svInsert?.[1]).toEqual({ solicitud_id: 's-nueva', vehiculo_id: 'v-1', disponibilidad: 'reservado' });
     const obs = admin.callsTo('observacion').find((c) => c[0] === 'insert');
     expect(obs?.[1]).toEqual({ solicitud_id: 's-nueva', usuario_id: USUARIO_ID, observacion: 'entrega rápida' });
   });
@@ -544,7 +557,7 @@ describe('SolicitudesService.createSolicitud', () => {
 
     await SolicitudesService.createSolicitud(
       { sucursal: 1, tipo_solicitud: 'venta', sucursal_destino: 1, ejecutivo_id: 'ejec-delegado', jefe_local_id: 'jefe-1', estado: 'aprobada' },
-      ['v-1'],
+      'v-1',
       'jefe-1'
     );
 
@@ -571,7 +584,7 @@ describe('SolicitudesService.createSolicitud', () => {
         direccion_evento: ' Av. Siempre Viva ',
         titulo_evento: ' Entrega showroom ',
       },
-      ['v-1'],
+      'v-1',
       USUARIO_ID
     );
 
@@ -588,9 +601,9 @@ describe('SolicitudesService.createSolicitud', () => {
 
   it('should_rechazar_vehiculos_reservados_en_otra_solicitud', async () => {
     admin.results.solicitud_vehiculo = [fila([{ vehiculo_id: 'v-1' }])];
-    const res = await SolicitudesService.createSolicitud({ sucursal: 1, tipo_solicitud: 'venta' }, ['v-1'], USUARIO_ID);
+    const res = await SolicitudesService.createSolicitud({ sucursal: 1, tipo_solicitud: 'venta' }, 'v-1', USUARIO_ID);
     expect(res.success).toBe(false);
-    expect(res.error).toBe('Uno o más vehículos seleccionados ya están reservados en otra solicitud activa.');
+    expect(res.error).toBe('Ese vehículo ya está reservado en otra solicitud activa.');
   });
 
   it('should_auditar_la_delegacion_when_hay_ejecutivo', async () => {
@@ -601,7 +614,7 @@ describe('SolicitudesService.createSolicitud', () => {
 
     const res = await SolicitudesService.createSolicitud(
       { sucursal: 1, sucursal_destino: 2, tipo_solicitud: 'venta', ejecutivo_id: 'e-9', jefe_local_id: 'jefe-1' },
-      ['v-1'],
+      'v-1',
       'jefe-1'
     );
 
@@ -624,7 +637,7 @@ describe('SolicitudesService.createSolicitud', () => {
 
     const res = await SolicitudesService.createSolicitud(
       { sucursal: 1, sucursal_destino: 2, tipo_solicitud: 'venta', ejecutivo_id: null, jefe_local_id: 'jefe-1' },
-      ['v-1'],
+      'v-1',
       'jefe-1'
     );
 
@@ -640,7 +653,7 @@ describe('SolicitudesService.createSolicitud', () => {
 
     const res = await SolicitudesService.createSolicitud(
       { sucursal: 1, sucursal_destino: 2, tipo_solicitud: 'venta' },
-      ['v-1'],
+      'v-1',
       USUARIO_ID
     );
 
@@ -651,9 +664,9 @@ describe('SolicitudesService.createSolicitud', () => {
 
   it('should_rechazar_si_falla_la_verificacion_de_disponibilidad', async () => {
     admin.results.solicitud_vehiculo = [errorResult('sin conexión')];
-    const res = await SolicitudesService.createSolicitud({ sucursal: 1, tipo_solicitud: 'venta' }, ['v-1'], USUARIO_ID);
+    const res = await SolicitudesService.createSolicitud({ sucursal: 1, tipo_solicitud: 'venta' }, 'v-1', USUARIO_ID);
     expect(res.success).toBe(false);
-    expect(res.error).toMatch(/^No se pudo verificar la disponibilidad de los vehículos\./);
+    expect(res.error).toMatch(/^No se pudo verificar la disponibilidad del vehículo\./);
     expect(res.error).not.toContain('sin conexión');
   });
 
@@ -666,11 +679,11 @@ describe('SolicitudesService.createSolicitud', () => {
 
     const res = await SolicitudesService.createSolicitud(
       { sucursal: 1, sucursal_destino: 2, tipo_solicitud: 'venta' },
-      ['v-1'],
+      'v-1',
       USUARIO_ID
     );
     expect(res.success).toBe(false);
-    expect(res.error).toMatch(/^No se pudo reservar los vehículos\./);
+    expect(res.error).toMatch(/^No se pudo reservar el vehículo\./);
     expect(res.error).not.toContain('viola unique');
     const del = admin.callsTo('solicitud').find((c) => c[0] === 'delete');
     expect(del).toBeDefined();
@@ -1785,75 +1798,128 @@ describe('SolicitudesService.validarEjecutivoDelegable', () => {
   });
 });
 
-describe('SolicitudesService.agregarVehiculo', () => {
+describe('SolicitudesService.errorVehiculoOcupado', () => {
+  const cliente = admin as unknown as Parameters<typeof SolicitudesService.errorVehiculoOcupado>[0];
+
+  beforeEach(() => {
+    admin.reset();
+    vi.clearAllMocks();
+  });
+
+  it('should_return_null_when_vehicle_is_free', async () => {
+    admin.results.solicitud_vehiculo = [fila([])];
+    admin.results.traslado_interno_vehiculo = [fila([])];
+    expect(await SolicitudesService.errorVehiculoOcupado(cliente, 'v-1')).toBeNull();
+    expect(admin.callsTo('solicitud_vehiculo')).toContainEqual(['in', 'solicitud.estado', [...ESTADOS_BLOQUEAN_VEHICULO]]);
+  });
+
+  it('should_reject_when_vehicle_is_in_another_active_request', async () => {
+    admin.results.solicitud_vehiculo = [fila([{ id: 'x-1' }])];
+    expect(await SolicitudesService.errorVehiculoOcupado(cliente, 'v-1')).toBe('Ese vehículo ya está reservado en otra solicitud activa.');
+  });
+
+  it('should_reject_when_vehicle_is_in_an_active_internal_transfer', async () => {
+    admin.results.solicitud_vehiculo = [fila([])];
+    admin.results.traslado_interno_vehiculo = [fila([{ id: 'x-1', traslado: { id: 't-1', numero: 15 } }])];
+    expect(await SolicitudesService.errorVehiculoOcupado(cliente, 'v-1')).toContain('traslado interno T-15');
+  });
+
+  it('should_return_error_when_query_fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    admin.results.traslado_interno_vehiculo = [errorResult('boom')];
+    const error = await SolicitudesService.errorVehiculoOcupado(cliente, 'v-1');
+    expect(error).toBeTruthy();
+    expect(error).not.toContain('boom');
+  });
+});
+
+describe('SolicitudesService.cambiarVehiculo', () => {
+  const reserva = { id: 'sv-1', solicitud_id: 's-1', vehiculo_id: 'v-1', sucursal_origen: 102, vehiculo: { chasis: 'CH-1' } };
+
   beforeEach(() => {
     admin.reset();
     vi.clearAllMocks();
     vi.spyOn(SolicitudesService, 'validarVehiculosConUbicacion').mockResolvedValue(null);
+    vi.spyOn(SolicitudesService, 'errorVehiculoOcupado').mockResolvedValue(null);
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  it('should_devolver_error_si_no_se_encuentra', async () => {
-    admin.results.solicitud = [{ data: null, error: null }];
-    const res = await SolicitudesService.agregarVehiculo('s-1', 'v-1', USUARIO_ID);
-    expect(res.error).toBe('Solicitud no encontrada.');
-  });
+  const actualizo = () => admin.callsTo('solicitud_vehiculo').some((c) => c[0] === 'update');
 
-  it('should_rechazar_estado_post_despacho', async () => {
-    admin.results.solicitud = [fila(minimo({ estado: 'calendarizada' }))];
-    const res = await SolicitudesService.agregarVehiculo('s-1', 'v-1', USUARIO_ID);
-    expect(res.error).toBe('Los vehículos solo se gestionan pre-despacho.');
-  });
-
-  it('should_rechazar_vehiculo_reservado_en_otra_solicitud', async () => {
-    admin.results.solicitud = [fila(minimo({ tipo_solicitud: 'evento' }))];
-    admin.results.solicitud_vehiculo = [fila([{ id: 'x-1' }])];
-    const res = await SolicitudesService.agregarVehiculo('s-1', 'v-1', USUARIO_ID);
-    expect(res.success).toBe(false);
-    expect(res.error).toBe('Ese vehículo ya está reservado en otra solicitud activa.');
-  });
-
-  it('should_agregar_vehiculo_aunque_destino_este_sin_slots_disponibles', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    admin.results.solicitud = [fila(minimo())];
-    admin.results.solicitud_vehiculo = [fila([]), fila({ id: 'sv-nuevo' })];
+  it('should_replace_vehicle_and_origin_and_audit_when_request_is_assigned', async () => {
+    admin.results.solicitud_vehiculo = [fila(reserva), fila([{ id: 'sv-1' }])];
+    admin.results.solicitud = [fila(minimo({ estado: 'asignada', tipo_solicitud: 'venta', sucursal_destino: 101 }))];
+    admin.results.vehiculo = [fila({ ubicacion: 103, chasis: 'CH-9' })];
     const auditoria = spyRegistrarAuditoria();
 
-    const res = await SolicitudesService.agregarVehiculo('s-1', 'v-1', USUARIO_ID);
+    const res = await SolicitudesService.cambiarVehiculo('sv-1', 'v-9', USUARIO_ID);
 
-    expect(res).toEqual({ success: true });
-    expect(auditoria).toHaveBeenCalled();
-    expect(admin.callsTo('sucursal')).toHaveLength(0);
+    expect(res).toEqual({ success: true, solicitudId: 's-1', detalle: 'Cambio de vehículo: CH-1 por CH-9.' });
+    expect(admin.callsTo('solicitud_vehiculo')).toContainEqual([
+      'update',
+      { vehiculo_id: 'v-9', sucursal_origen: 103, numero_guia: null },
+    ]);
+    expect(auditoria).toHaveBeenCalledWith(
+      USUARIO_ID, 'solicitud', 's-1', 'cambio_vehiculo',
+      { vehiculo_id: 'v-1', sucursal_origen: 102 },
+      { vehiculo_id: 'v-9', sucursal_origen: 103 }
+    );
   });
 
-  it('should_reservar_vehiculo_y_auditar', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    admin.results.solicitud = [fila(minimo())];
-    admin.results.solicitud_vehiculo = [fila([]), fila({ id: 'sv-nuevo' })];
-    const auditoria = spyRegistrarAuditoria();
-
-    const res = await SolicitudesService.agregarVehiculo('s-1', 'v-1', USUARIO_ID);
-    expect(res).toEqual({ success: true });
-    const insert = admin.callsTo('solicitud_vehiculo').filter((c) => c[0] === 'insert');
-    expect(insert[0]?.[1]).toEqual({ solicitud_id: 's-1', vehiculo_id: 'v-1', disponibilidad: 'reservado' });
-    expect(auditoria).toHaveBeenCalled();
+  it('should_reject_missing_reservation_scheduled_request_or_same_vehicle', async () => {
+    admin.results.solicitud_vehiculo = [{ data: null, error: null }, fila(reserva), fila(reserva)];
+    admin.results.solicitud = [fila(minimo({ estado: 'calendarizada' })), fila(minimo({ estado: 'aprobada' }))];
+    expect((await SolicitudesService.cambiarVehiculo('sv-1', 'v-9', USUARIO_ID)).error).toBe('Reserva no encontrada.');
+    expect((await SolicitudesService.cambiarVehiculo('sv-1', 'v-9', USUARIO_ID)).error).toContain('antes de programar');
+    expect((await SolicitudesService.cambiarVehiculo('sv-1', 'v-1', USUARIO_ID)).error).toContain('ya es el de la solicitud');
+    expect(actualizo()).toBe(false);
   });
 
-  it('should_devolver_error_de_bd_al_insertar', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    admin.results.solicitud = [fila(minimo({ tipo_solicitud: 'evento' }))];
-    admin.results.solicitud_vehiculo = [fila([]), errorResult('boom')];
-    const res = await SolicitudesService.agregarVehiculo('s-1', 'v-1', USUARIO_ID);
-    expect(res.success).toBe(false);
-    expect(res.error).toMatch(/código de soporte/);
-    expect(res.error).not.toContain('boom');
+  it('should_reject_when_new_vehicle_is_busy', async () => {
+    vi.mocked(SolicitudesService.errorVehiculoOcupado).mockResolvedValue('ocupado');
+    admin.results.solicitud_vehiculo = [fila(reserva)];
+    admin.results.solicitud = [fila(minimo({ estado: 'aprobada' }))];
+    expect(await SolicitudesService.cambiarVehiculo('sv-1', 'v-9', USUARIO_ID)).toEqual({ success: false, error: 'ocupado' });
+    expect(actualizo()).toBe(false);
+  });
+
+  it('should_reject_when_vehicle_does_not_match_the_request_kind', async () => {
+    admin.results.solicitud_vehiculo = [fila(reserva)];
+    admin.results.solicitud = [fila(minimo({ estado: 'aprobada', tipo_solicitud: 'venta', sucursal_destino: 101, sin_traslado: true }))];
+    admin.results.vehiculo = [fila({ ubicacion: 103 })];
+    expect((await SolicitudesService.cambiarVehiculo('sv-1', 'v-9', USUARIO_ID)).error).toContain('no requiere traslado');
+    expect(actualizo()).toBe(false);
+  });
+
+  it('should_reject_only_when_the_deadline_stops_being_enough_for_the_new_vehicle', async () => {
+    const solicitud = minimo({ estado: 'aprobada', tipo_solicitud: 'venta', sucursal_destino: 101, fecha_limite: '2026-12-18T00:00:00Z' });
+    const plazo = vi.spyOn(SolicitudesService, 'errorPlazoDesdeOrigenes');
+    spyRegistrarAuditoria();
+
+    plazo.mockResolvedValueOnce('no alcanza').mockResolvedValueOnce(null);
+    admin.results.solicitud_vehiculo = [fila(reserva), fila(reserva), fila([{ id: 'sv-1' }])];
+    admin.results.solicitud = [fila(solicitud), fila(solicitud)];
+    admin.results.vehiculo = [fila({ ubicacion: 103 }), fila({ ubicacion: 103 })];
+    expect(await SolicitudesService.cambiarVehiculo('sv-1', 'v-9', USUARIO_ID)).toEqual({ success: false, error: 'no alcanza' });
+    expect(plazo).toHaveBeenCalledWith(expect.anything(), '2026-12-18', [103], 101);
+
+    // Tampoco alcanzaba para el anterior: el cambio no empeora nada.
+    plazo.mockResolvedValueOnce('no alcanza').mockResolvedValueOnce('no alcanza');
+    expect(await SolicitudesService.cambiarVehiculo('sv-1', 'v-9', USUARIO_ID)).toMatchObject({ success: true });
+  });
+
+  it('should_report_conflict_when_another_user_changed_the_vehicle', async () => {
+    admin.results.solicitud_vehiculo = [fila(reserva), fila([])];
+    admin.results.solicitud = [fila(minimo({ estado: 'pendiente_aprobacion', tipo_solicitud: 'evento' }))];
+    admin.results.vehiculo = [fila({ ubicacion: 103 })];
+    expect((await SolicitudesService.cambiarVehiculo('sv-1', 'v-9', USUARIO_ID)).error).toContain('cambió de estado');
   });
 });
 
-describe('SolicitudesService.quitarVehiculo', () => {
+describe('SolicitudesService.desasignarEncargado', () => {
   beforeEach(() => {
     admin.reset();
     vi.clearAllMocks();
@@ -1863,50 +1929,23 @@ describe('SolicitudesService.quitarVehiculo', () => {
     vi.restoreAllMocks();
   });
 
-  it('should_devolver_error_si_la_reserva_no_existe', async () => {
-    admin.results.solicitud_vehiculo = [{ data: null, error: null }];
-    const res = await SolicitudesService.quitarVehiculo('sv-1', USUARIO_ID);
-    expect(res.error).toBe('Reserva no encontrada.');
-  });
-
-  it('should_devolver_error_si_la_solicitud_no_existe', async () => {
-    admin.results.solicitud_vehiculo = [fila({ id: 'sv-1', solicitud_id: 's-1', vehiculo_id: 'v-1' })];
-    admin.results.solicitud = [{ data: null, error: null }];
-    const res = await SolicitudesService.quitarVehiculo('sv-1', USUARIO_ID);
-    expect(res.error).toBe('Solicitud no encontrada.');
-  });
-
-  it('should_rechazar_estado_post_despacho', async () => {
-    admin.results.solicitud_vehiculo = [fila({ id: 'sv-1', solicitud_id: 's-1', vehiculo_id: 'v-1' })];
-    admin.results.solicitud = [fila(minimo({ estado: 'en_transito' }))];
-    const res = await SolicitudesService.quitarVehiculo('sv-1', USUARIO_ID);
-    expect(res.error).toBe('Los vehículos solo se gestionan pre-despacho.');
-  });
-
-  it('should_rechazar_liberar_el_ultimo_vehiculo', async () => {
-    admin.results.solicitud_vehiculo = [
-      fila({ id: 'sv-1', solicitud_id: 's-1', vehiculo_id: 'v-1' }),
-      filaConCount(1),
-    ];
-    admin.results.solicitud = [fila(minimo())];
-    const res = await SolicitudesService.quitarVehiculo('sv-1', USUARIO_ID);
-    expect(res.success).toBe(false);
-    expect(res.error).toBe('Una solicitud debe tener al menos un vehículo asociado.');
-  });
-
-  it('should_liberar_vehiculo_y_auditar', async () => {
-    admin.results.solicitud_vehiculo = [
-      fila({ id: 'sv-1', solicitud_id: 's-1', vehiculo_id: 'v-1' }),
-      filaConCount(3),
-      fila(null),
-    ];
-    admin.results.solicitud = [fila(minimo())];
+  it('should_return_assigned_request_to_the_end_of_the_queue', async () => {
+    vi.spyOn(SolicitudesService, 'getColaPriorizada').mockResolvedValue([{ id: 'x', posicion_prioridad: 4 }]);
+    admin.results.solicitud = [fila(minimo({ estado: 'asignada', logistica_id: 'log-1' })), fila([{ id: 's-1' }])];
     const auditoria = spyRegistrarAuditoria();
 
-    const res = await SolicitudesService.quitarVehiculo('sv-1', USUARIO_ID);
-    expect(res).toEqual({ success: true });
-    expect(admin.callsTo('solicitud_vehiculo')).toContainEqual(['eq', 'id', 'sv-1']);
-    expect(auditoria).toHaveBeenCalled();
+    expect(await SolicitudesService.desasignarEncargado('s-1', USUARIO_ID)).toEqual({ success: true });
+    expect(admin.callsTo('solicitud')).toContainEqual([
+      'update',
+      { estado: 'priorizada', posicion_prioridad: 5, logistica_id: null },
+    ]);
+    expect(auditoria.mock.calls[0][3]).toBe('desasignacion_logistica');
+  });
+
+  it('should_reject_when_request_is_not_assigned_or_missing', async () => {
+    admin.results.solicitud = [fila(minimo({ estado: 'calendarizada' })), { data: null, error: null }];
+    expect((await SolicitudesService.desasignarEncargado('s-1', USUARIO_ID)).error).toContain('Solo las solicitudes Asignadas');
+    expect((await SolicitudesService.desasignarEncargado('s-1', USUARIO_ID)).error).toBe('Solicitud no encontrada.');
   });
 });
 
@@ -1979,6 +2018,13 @@ describe('SolicitudesService.calendarizarSolicitud', () => {
       conductor_nombre: 'Pedro',
     });
     expect(auditoria.mock.calls[0][5]).toMatchObject({ transportista_id: 'tr-1', patente_camion: 'ABCD12' });
+  });
+
+  it('should_reject_scheduling_when_assigned_to_another_logistica', async () => {
+    admin.results.solicitud = [fila(minimo({ estado: 'asignada', logistica_id: 'otro' }))];
+    const res = await SolicitudesService.calendarizarSolicitud('s-1', '2099-01-01', USUARIO_ID, 'logistica');
+    expect(res.error).toContain('asignada a otro usuario de Logística');
+    expect(admin.callsTo('solicitud').some((c) => c[0] === 'update')).toBe(false);
   });
 
   it('should_reject_scheduling_when_plate_is_not_registered', async () => {
@@ -2101,6 +2147,9 @@ describe('SolicitudesService.descalendarizarSolicitud', () => {
       posicion_prioridad: 2,
       fecha_tentativa_despacho: null,
       logistica_id: null,
+      transportista_id: null,
+      patente_camion: null,
+      conductor_nombre: null,
     });
     expect(auditoria).toHaveBeenCalled();
   });
@@ -2315,7 +2364,63 @@ describe('SolicitudesService.recibirSolicitud', () => {
   });
 });
 
+describe('SolicitudesService.getSucursalesOrigen', () => {
+  beforeEach(() => {
+    admin.reset();
+    vi.clearAllMocks();
+  });
+
+  it('should_return_unique_known_branches', async () => {
+    admin.results.solicitud_vehiculo = [fila([{ sucursal_origen: 3 }, { sucursal_origen: 3 }, { sucursal_origen: null }])];
+    expect(await SolicitudesService.getSucursalesOrigen('s-1')).toEqual([3]);
+  });
+
+  it('should_return_empty_when_query_fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    admin.results.solicitud_vehiculo = [errorResult('boom')];
+    expect(await SolicitudesService.getSucursalesOrigen('s-1')).toEqual([]);
+  });
+});
+
+describe('SolicitudesService.registrarRegresoEvento', () => {
+  beforeEach(() => {
+    admin.reset();
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('should_release_vehicle_at_the_given_branch_and_audit', async () => {
+    admin.results.solicitud = [fila(minimo({ estado: 'entregada', tipo_solicitud: 'evento' }))];
+    admin.rpc.mockResolvedValueOnce({ data: null, error: null });
+    const auditoria = spyRegistrarAuditoria();
+
+    expect(await SolicitudesService.registrarRegresoEvento('s-1', 109, USUARIO_ID)).toEqual({ success: true });
+    expect(admin.rpc).toHaveBeenCalledWith('fn_registrar_regreso_evento', { p_solicitud_id: 's-1', p_ubicacion: 109 });
+    expect(auditoria.mock.calls[0][3]).toBe('regreso_evento');
+  });
+
+  it('should_reject_sales_other_states_or_missing_branch', async () => {
+    admin.results.solicitud = [
+      fila(minimo({ estado: 'entregada', tipo_solicitud: 'venta' })),
+      fila(minimo({ estado: 'en_transito', tipo_solicitud: 'evento' })),
+    ];
+    expect((await SolicitudesService.registrarRegresoEvento('s-1', 109, USUARIO_ID)).success).toBe(false);
+    expect((await SolicitudesService.registrarRegresoEvento('s-1', 109, USUARIO_ID)).success).toBe(false);
+    expect((await SolicitudesService.registrarRegresoEvento('s-1', 0, USUARIO_ID)).error).toContain('a qué sucursal');
+    expect(admin.rpc).not.toHaveBeenCalled();
+  });
+});
+
 describe('SolicitudesService.finalizarSolicitud', () => {
+  it('should_reject_events_because_they_register_a_return', async () => {
+    admin.reset();
+    admin.results.solicitud = [fila(minimo({ estado: 'entregada', tipo_solicitud: 'evento' }))];
+    expect((await SolicitudesService.finalizarSolicitud('s-1', USUARIO_ID)).error).toContain('registra el regreso');
+  });
+
   beforeEach(() => {
     admin.reset();
     vi.clearAllMocks();
@@ -2440,21 +2545,6 @@ describe('SolicitudesService: venta desde la sucursal (R1)', () => {
     vi.restoreAllMocks();
   });
 
-  it('should_reject_a_sale_mixing_vehicles_at_destination_with_others', async () => {
-    admin.results.solicitud_vehiculo = [fila([])];
-    admin.results.vehiculo = [fila([{ id: 'v-1', ubicacion: 101 }, { id: 'v-2', ubicacion: 102 }])];
-
-    const res = await SolicitudesService.createSolicitud(
-      { sucursal: 101, sucursal_destino: 101, tipo_solicitud: 'venta' },
-      ['v-1', 'v-2'],
-      USUARIO_ID
-    );
-
-    expect(res.success).toBe(false);
-    expect(res.error).toContain('No puedes mezclar');
-    expect(admin.callsTo('solicitud').some((c) => c[0] === 'insert')).toBe(false);
-  });
-
   it('should_mark_without_transfer_and_skip_approval_queue_when_created_approved', async () => {
     vi.spyOn(SolicitudesService, 'getSolicitudCompleta').mockResolvedValue(null);
     admin.results.solicitud_vehiculo = [fila([]), fila(null)];
@@ -2464,7 +2554,7 @@ describe('SolicitudesService: venta desde la sucursal (R1)', () => {
 
     const res = await SolicitudesService.createSolicitud(
       { sucursal: 101, sucursal_destino: 101, tipo_solicitud: 'venta', estado: 'aprobada' },
-      ['v-1'],
+      'v-1',
       USUARIO_ID
     );
 
@@ -2483,17 +2573,6 @@ describe('SolicitudesService: venta desde la sucursal (R1)', () => {
     expect(res).toEqual({ success: true, sinTraslado: true });
     const update = admin.callsTo('solicitud').find((c) => c[0] === 'update');
     expect(update?.[1]).toMatchObject({ estado: 'entregada' });
-  });
-
-  it('should_reject_adding_a_vehicle_that_does_not_match_the_request_kind', async () => {
-    admin.results.solicitud = [fila(minimo({ estado: 'aprobada', tipo_solicitud: 'venta', sucursal_destino: 101, sin_traslado: true }))];
-    admin.results.solicitud_vehiculo = [fila([])];
-    admin.results.vehiculo = [fila({ ubicacion: 102 })];
-
-    const res = await SolicitudesService.agregarVehiculo('s-1', 'v-9', USUARIO_ID);
-
-    expect(res.success).toBe(false);
-    expect(res.error).toContain('no requiere traslado');
   });
 });
 
@@ -2619,7 +2698,7 @@ describe('SolicitudesService: tiempos de traslado', () => {
 
     const res = await SolicitudesService.createSolicitud(
       { sucursal: 126, sucursal_destino: 126, tipo_solicitud: 'venta', fecha_limite: '2026-12-17' },
-      ['v-2'],
+      'v-2',
       USUARIO_ID
     );
 

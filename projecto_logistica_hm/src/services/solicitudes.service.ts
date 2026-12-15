@@ -21,10 +21,10 @@ import { TransportistaService } from '@/services/transportista.service';
 import type { AsignacionTransporte, DatosTransporte } from '@/types/transportista.types';
 import { admiteVistaPrevia, TAMANO_MAXIMO_DOCUMENTO, validarContenidoArchivo } from '@/lib/archivos';
 import { mensajeVehiculosSinUbicacion } from '@/lib/vehiculo';
-import { codigoSolicitud } from '@/lib/codigoSolicitud';
+import { codigoSolicitud, codigoTraslado } from '@/lib/codigoSolicitud';
 import { idsPorGuia, validarGuias } from '@/lib/guiaDespacho';
-import { MENSAJE_MEZCLA_SUCURSAL, clasificarVenta, errorAgregarVehiculo, estadoAlAprobar, type ClaseVenta } from '@/lib/ventaSucursal';
-import { admiteInteraccion, MENSAJE_SOLICITUD_CERRADA } from '@/lib/estadosSolicitud';
+import { clasificarVenta, errorCambiarVehiculo, estadoAlAprobar, type ClaseVenta } from '@/lib/ventaSucursal';
+import { admiteInteraccion, ESTADOS_PRE_DESPACHO, MENSAJE_SOLICITUD_CERRADA } from '@/lib/estadosSolicitud';
 import {
   textoObservacionRecepcion,
   validarMotivoCancelacion,
@@ -60,12 +60,8 @@ export const ESTADOS_ACTIVOS_RESERVA = [
  */
 export const ESTADOS_BLOQUEAN_VEHICULO = [...ESTADOS_ACTIVOS_RESERVA, 'entregada'] as const;
 
-const ESTADOS_PRE_DESPACHO = [
-  'pendiente_aprobacion',
-  'aprobada',
-  'pendiente',
-  'priorizada',
-];
+/** Estados de un traslado interno que mantienen ocupado su vehículo. */
+export const ESTADOS_ACTIVOS_TRASLADO = ['pendiente', 'en_transito'] as const;
 
 /** Estados sobre los que Logística (o admin) puede tomar el control operativo. */
 const ESTADOS_ASIGNABLES = ['aprobada', 'priorizada'];
@@ -93,6 +89,7 @@ interface SolicitudRawRow {
   id: string;
   sucursal: number;
   numero: number | null;
+  codigo_sucursal?: string | null;
   sucursal_destino: number | null;
   estado: SolicitudLista['estado'];
   tipo_solicitud: SolicitudLista['tipo_solicitud'];
@@ -114,7 +111,7 @@ interface SolicitudRawRow {
   direccion_evento: string | null;
   titulo_evento: string | null;
   suc: { nombre: string | null; zona_id: number | null } | null;
-  destino: { nombre: string | null } | null;
+  destino: { nombre: string | null; zona_id?: number | null } | null;
   ejecutivo: { nombre: string; apellido: string } | null;
   jefe: { nombre: string; apellido: string } | null;
   logistica: { nombre: string; apellido: string } | null;
@@ -128,7 +125,7 @@ interface SolicitudRawRow {
     disponibilidad: DisponibilidadVehiculo;
     numero_guia?: string | null;
     sucursal_origen?: number | null;
-    origen?: { nombre: string | null } | null;
+    origen?: { nombre: string | null; zona_id?: number | null } | null;
     vehiculo: {
       chasis: string;
       patente: string;
@@ -151,14 +148,14 @@ const SOLICITUD_SELECT = `id, sucursal, numero, codigo_sucursal, sucursal_destin
   fecha_confirmacion, fecha_inicio_transito, fecha_recepcion, fecha_entrega_cliente,
   direccion_evento, titulo_evento,
   suc:sucursal!solicitud_sucursal_fkey(nombre, zona_id),
-  destino:sucursal!solicitud_sucursal_destino_fkey(nombre),
+  destino:sucursal!solicitud_sucursal_destino_fkey(nombre, zona_id),
   ejecutivo:ejecutivo_id(nombre, apellido),
   jefe:jefe_local_id(nombre, apellido),
   logistica:logistica_id(nombre, apellido),
   creador:creado_por(nombre, apellido),
   transportista:transportista_id(id, nombre, rut),
   solicitud_vehiculo(id, disponibilidad, numero_guia, sucursal_origen,
-    origen:sucursal!solicitud_vehiculo_sucursal_origen_fkey(nombre),
+    origen:sucursal!solicitud_vehiculo_sucursal_origen_fkey(nombre, zona_id),
     vehiculo(chasis, patente, marca, modelo, anio, color, ubicacion))`;
 
 function mapRow(row: SolicitudRawRow): SolicitudLista {
@@ -166,6 +163,7 @@ function mapRow(row: SolicitudRawRow): SolicitudLista {
     id: row.id,
     sucursal: row.sucursal,
     numero: row.numero ?? null,
+    codigo_sucursal: row.codigo_sucursal ?? null,
     sucursal_nombre: row.suc?.nombre ?? null,
     sucursal_destino: row.sucursal_destino,
     sucursal_destino_nombre: row.destino?.nombre ?? null,
@@ -197,6 +195,7 @@ function mapRow(row: SolicitudRawRow): SolicitudLista {
     direccion_evento: row.direccion_evento,
     titulo_evento: row.titulo_evento,
     sucursal_zona_id: row.suc?.zona_id ?? null,
+    sucursal_destino_zona_id: row.destino?.zona_id ?? null,
     vehiculos: (row.solicitud_vehiculo || [])
       .filter((sv) => sv.vehiculo)
       .map((sv) => ({
@@ -205,6 +204,7 @@ function mapRow(row: SolicitudRawRow): SolicitudLista {
         numero_guia: sv.numero_guia ?? null,
         sucursal_origen: sv.sucursal_origen ?? null,
         sucursal_origen_nombre: sv.origen?.nombre ?? null,
+        sucursal_origen_zona_id: sv.origen?.zona_id ?? null,
         patente: sv.vehiculo!.patente,
         chasis: sv.vehiculo!.chasis,
         marca: sv.vehiculo!.marca,
@@ -234,6 +234,7 @@ export interface SolicitudMinima {
   patente_camion?: string | null;
   conductor_nombre?: string | null;
   sin_traslado?: boolean | null;
+  fecha_limite?: string | null;
 }
 
 /**
@@ -514,7 +515,8 @@ export class SolicitudesService {
    * - `ejecutivo`   -> solo las suyas
    * - `jefe_local`  -> sucursal origen o destino de todas sus sucursales
    *                   (sucursal principal + las que encabeza como encargado)
-   * - `logistica`   -> las sucursal origen cuya `zona_id` está en sus zonas
+   * - `logistica`   -> las de sus zonas: la de la sucursal que pide o la de
+   *                   la sucursal de donde sale el vehículo
    * - `administrador` -> todas
    */
   static async getSolicitudesFiltradas(
@@ -580,8 +582,9 @@ export class SolicitudesService {
   }
 
   /**
-   * Logística: solo ve las solicitudes cuya sucursal origen pertenece a una de
-   * sus zonas. Sin zonas asignadas -> lista vacía (antes veía todas).
+   * Logística: ve las solicitudes que pide una sucursal de sus zonas y las
+   * que sacan el vehículo de una de ellas (2026-12-15). Sin zonas asignadas ->
+   * lista vacía (antes veía todas).
    */
   private static async getSolicitudesPorZonas(userId: string, opciones: OpcionesListado = {}): Promise<SolicitudLista[]> {
     const zonas = await OrganizacionService.getUserZones(userId);
@@ -606,11 +609,30 @@ export class SolicitudesService {
     const sucursalIds = ((sucursales || []) as Array<{ id: number }>).map((s) => s.id);
     if (sucursalIds.length === 0) return [];
 
-    const filas = await obtenerTodasLasFilas<SolicitudRawRow>(
-      ordenListado(aplicarOpcionesListado(admin.from('solicitud').select(SOLICITUD_SELECT).in('sucursal', sucursalIds), opciones)),
-      (error) => console.error('Error al listar solicitudes de logística:', error)
-    );
-    return (filas ?? []).map(mapRow);
+    const alFallar = (error: unknown) => console.error('Error al listar solicitudes de logística:', error);
+    const [pedidas, porOrigen] = await Promise.all([
+      obtenerTodasLasFilas<SolicitudRawRow>(
+        ordenListado(aplicarOpcionesListado(admin.from('solicitud').select(SOLICITUD_SELECT).in('sucursal', sucursalIds), opciones)),
+        alFallar
+      ),
+      // `salida` solo filtra: los vehículos completos siguen en `solicitud_vehiculo`.
+      obtenerTodasLasFilas<SolicitudRawRow>(
+        ordenListado(
+          aplicarOpcionesListado(
+            admin
+              .from('solicitud')
+              .select(`${SOLICITUD_SELECT}, salida:solicitud_vehiculo!inner(sucursal_origen)`)
+              .in('salida.sucursal_origen', sucursalIds),
+            opciones
+          )
+        ),
+        alFallar
+      ),
+    ]);
+    const porId = new Map([...(pedidas ?? []), ...(porOrigen ?? [])].map((f) => [f.id, f]));
+    return [...porId.values()]
+      .sort((a, b) => (b.fecha_creacion ?? '').localeCompare(a.fecha_creacion ?? '') || a.id.localeCompare(b.id))
+      .map(mapRow);
   }
 
   /**
@@ -651,6 +673,23 @@ export class SolicitudesService {
         (reservas ?? []).map((r) => [r.vehiculo_id, r.solicitud ? codigoSolicitud(r.solicitud) : null])
       );
 
+      // Los que van en un traslado interno también están ocupados.
+      const enTraslado = await obtenerTodasLasFilas<{
+        vehiculo_id: string;
+        traslado?: { id: string; numero: number | null } | null;
+      }>(
+        admin
+          .from('traslado_interno_vehiculo')
+          .select('vehiculo_id, traslado:traslado_interno!inner(id, estado, numero)')
+          .eq('disponibilidad', 'reservado')
+          .in('traslado.estado', [...ESTADOS_ACTIVOS_TRASLADO])
+          .order('id', { ascending: true }),
+        (error) => console.error('Error al consultar traslados activos:', error)
+      );
+      const trasladados = new Map<string, string | null>(
+        (enTraslado ?? []).map((t) => [t.vehiculo_id, t.traslado ? codigoTraslado(t.traslado) : null])
+      );
+
       const vendidos = await obtenerTodasLasFilas<{ vehiculo_id: string }>(
         admin
           .from('solicitud_vehiculo')
@@ -666,8 +705,9 @@ export class SolicitudesService {
         .filter((v) => !vendidoSet.has(v.id))
         .map((v) => ({
           ...v,
-          reservado_en_activa: ocupados.has(v.id),
+          reservado_en_activa: ocupados.has(v.id) || trasladados.has(v.id),
           solicitud_ocupante: ocupados.get(v.id) ?? null,
+          traslado_ocupante: trasladados.get(v.id) ?? null,
         }));
     } catch (err) {
       console.error('Error en getVehiculosInventario:', err);
@@ -700,7 +740,7 @@ export class SolicitudesService {
       const admin = createAdminClient();
       const { data, error } = await admin
         .from('solicitud')
-        .select('id, estado, sucursal, sucursal_destino, ejecutivo_id, jefe_local_id, logistica_id, tipo_solicitud, posicion_prioridad, fecha_tentativa_despacho, fecha_despacho, fecha_entrega, fecha_inicio_transito, transportista_id, patente_camion, conductor_nombre, sin_traslado')
+        .select('id, estado, sucursal, sucursal_destino, ejecutivo_id, jefe_local_id, logistica_id, tipo_solicitud, posicion_prioridad, fecha_tentativa_despacho, fecha_despacho, fecha_entrega, fecha_limite, fecha_inicio_transito, transportista_id, patente_camion, conductor_nombre, sin_traslado')
         .eq('id', id)
         .maybeSingle();
 
@@ -731,16 +771,16 @@ export class SolicitudesService {
 
   static async createSolicitud(
     input: CreateSolicitudInput,
-    vehiculoIds: string[],
+    vehiculoId: string,
     usuarioId: string
   ): Promise<{ success: boolean; solicitud?: SolicitudLista; error?: string }> {
     try {
       const admin = createAdminClient();
 
-      if (vehiculoIds.length === 0) {
+      if (!vehiculoId) {
         return {
           success: false,
-          error: 'Debes seleccionar al menos un vehículo: una solicitud no puede existir sin vehículos.',
+          error: 'Debes seleccionar un vehículo: una solicitud no puede existir sin vehículo.',
         };
       }
 
@@ -770,40 +810,21 @@ export class SolicitudesService {
         insertData.titulo_evento = input.titulo_evento?.trim() || null;
       }
 
-      const { data: reservasActivas, error: reservasError } = await admin
-        .from('solicitud_vehiculo')
-        .select('vehiculo_id, solicitud!inner(estado)')
-        .in('vehiculo_id', vehiculoIds)
-        .eq('disponibilidad', 'reservado')
-        .in('solicitud.estado', [...ESTADOS_BLOQUEAN_VEHICULO]);
+      const errorOcupado = await SolicitudesService.errorVehiculoOcupado(admin, vehiculoId);
+      if (errorOcupado) return { success: false, error: errorOcupado };
 
-      if (reservasError) {
-        return {
-          success: false,
-          error: mensajeErrorUsuario(reservasError, 'No se pudo verificar la disponibilidad de los vehículos.'),
-        };
-      }
-
-      if (reservasActivas && reservasActivas.length > 0) {
-        return {
-          success: false,
-          error: 'Uno o más vehículos seleccionados ya están reservados en otra solicitud activa.',
-        };
-      }
-
-      const errorUbicacion = await SolicitudesService.validarVehiculosConUbicacion(admin, vehiculoIds);
+      const errorUbicacion = await SolicitudesService.validarVehiculosConUbicacion(admin, [vehiculoId]);
       if (errorUbicacion) return { success: false, error: errorUbicacion };
 
-      // R1: venta de vehículos que ya están en el destino: sin traslado. Si la
+      // R1: venta de un vehículo que ya está en el destino: sin traslado. Si la
       // crea un jefe de local (ya aprobada), queda directo lista para entregar.
-      const clase = await SolicitudesService.claseVenta(admin, input.tipo_solicitud, input.sucursal_destino ?? null, vehiculoIds);
+      const clase = await SolicitudesService.claseVenta(admin, input.tipo_solicitud, input.sucursal_destino ?? null, vehiculoId);
       if ('error' in clase) return { success: false, error: clase.error };
-      if (clase.clase === 'mixta') return { success: false, error: MENSAJE_MEZCLA_SUCURSAL };
       if (clase.clase !== 'sin_traslado' && typeof insertData.fecha_limite === 'string') {
         const errorPlazo = await SolicitudesService.validarFechaPorTraslado(
           admin,
           insertData.fecha_limite,
-          vehiculoIds,
+          [vehiculoId],
           input.sucursal_destino ?? input.sucursal
         );
         if (errorPlazo) return { success: false, error: errorPlazo };
@@ -828,28 +849,24 @@ export class SolicitudesService {
 
       const solicitudId = (data as unknown as { id: string }).id;
 
-      const { error: svError } = await admin.from('solicitud_vehiculo').insert(
-        vehiculoIds.map((vid) => ({
-          solicitud_id: solicitudId,
-          vehiculo_id: vid,
-          disponibilidad: 'reservado' as const,
-        }))
-      );
+      const { error: svError } = await admin.from('solicitud_vehiculo').insert({
+        solicitud_id: solicitudId,
+        vehiculo_id: vehiculoId,
+        disponibilidad: 'reservado' as const,
+      });
 
       if (svError) {
         await admin.from('solicitud').delete().eq('id', solicitudId);
         return {
           success: false,
-          error: mensajeErrorUsuario(svError, 'No se pudo reservar los vehículos.'),
+          error: mensajeErrorUsuario(svError, 'No se pudo reservar el vehículo.'),
         };
       }
 
-      for (const vid of vehiculoIds) {
-        await this.registrarAuditoria(usuarioId, 'solicitud_vehiculo', solicitudId, 'ASIGNACION_VEHICULO', null, {
-          solicitud_id: solicitudId,
-          vehiculo_id: vid,
-        });
-      }
+      await this.registrarAuditoria(usuarioId, 'solicitud_vehiculo', solicitudId, 'ASIGNACION_VEHICULO', null, {
+        solicitud_id: solicitudId,
+        vehiculo_id: vehiculoId,
+      });
 
       // La delegación del jefe de local es la única traza de "quién creó y a
       // quién se le entregó": `solicitud` no tiene columna `created_by`.
@@ -1165,6 +1182,23 @@ export class SolicitudesService {
   }
 
   /** Solicitud a la que pertenece una reserva solicitud_vehiculo. */
+  /** Sucursales de las que salen los vehículos de la solicitud, sin repetir. */
+  static async getSucursalesOrigen(solicitudId: string): Promise<number[]> {
+    try {
+      const admin = createAdminClient();
+      const { data, error } = await admin.from('solicitud_vehiculo').select('sucursal_origen').eq('solicitud_id', solicitudId);
+      if (error) {
+        console.error('Error al leer el origen de los vehículos:', error);
+        return [];
+      }
+      const ids = ((data ?? []) as Array<{ sucursal_origen: number | null }>).map((f) => f.sucursal_origen);
+      return [...new Set(ids.filter((id): id is number => typeof id === 'number'))];
+    } catch (err) {
+      console.error('Error en getSucursalesOrigen:', err);
+      return [];
+    }
+  }
+
   static async getSolicitudIdDeReserva(solicitudVehiculoId: string): Promise<string | null> {
     try {
       const admin = createAdminClient();
@@ -1938,134 +1972,141 @@ export class SolicitudesService {
   }
 
   /**
-   * R1: clase de una venta según dónde están sus vehículos respecto del
-   * destino (sin traslado, con traslado o mixta). Un evento siempre lleva
-   * traslado.
+   * R1: clase de una venta según dónde está su vehículo respecto del destino
+   * (sin traslado o con traslado). Un evento siempre lleva traslado.
    */
   static async claseVenta(
     admin: SupabaseClient,
     tipo: SolicitudLista['tipo_solicitud'],
     destino: number | null,
-    vehiculoIds: string[]
+    vehiculoId: string
   ): Promise<{ clase: ClaseVenta } | { error: string }> {
-    if (tipo !== 'venta' || !destino || vehiculoIds.length === 0) return { clase: 'con_traslado' };
-    const { data, error } = await admin.from('vehiculo').select('id, ubicacion').in('id', vehiculoIds);
-    if (error) return { error: mensajeErrorUsuario(error, 'No se pudo verificar dónde están los vehículos.') };
-    const ubicaciones = ((data ?? []) as Array<{ ubicacion: number | null }>).map((v) => v.ubicacion);
-    return { clase: clasificarVenta(tipo, destino, ubicaciones) };
+    if (tipo !== 'venta' || !destino) return { clase: 'con_traslado' };
+    const { data, error } = await admin.from('vehiculo').select('id, ubicacion').in('id', [vehiculoId]);
+    if (error) return { error: mensajeErrorUsuario(error, 'No se pudo verificar dónde está el vehículo.') };
+    const ubicacion = ((data ?? []) as Array<{ ubicacion: number | null }>)[0]?.ubicacion;
+    return { clase: clasificarVenta(tipo, destino, ubicacion) };
   }
 
-  static async agregarVehiculo(
-    solicitudId: string,
-    vehiculoId: string,
-    usuarioId: string
-  ): Promise<{ success: boolean; error?: string }> {
-    try {
-      const admin = createAdminClient();
-
-      const actual = await this.getSolicitudById(solicitudId);
-      if (!actual) return { success: false, error: 'Solicitud no encontrada.' };
-      if (!ESTADOS_PRE_DESPACHO.includes(actual.estado)) {
-        return { success: false, error: 'Los vehículos solo se gestionan pre-despacho.' };
-      }
-
-      const { data: reservaActiva } = await admin
+  /**
+   * Motivo por el que un vehículo no se puede pedir (está en otra solicitud
+   * activa o en un traslado interno sin recibir), o null si está libre. La BD
+   * lo vuelve a validar con `fn_validar_reserva_unica_vehiculo`.
+   */
+  static async errorVehiculoOcupado(admin: SupabaseClient, vehiculoId: string): Promise<string | null> {
+    const [reservas, traslados] = await Promise.all([
+      admin
         .from('solicitud_vehiculo')
         .select('id, solicitud!inner(estado)')
         .eq('vehiculo_id', vehiculoId)
         .eq('disponibilidad', 'reservado')
         .in('solicitud.estado', [...ESTADOS_BLOQUEAN_VEHICULO])
-        .limit(1);
+        .limit(1),
+      admin
+        .from('traslado_interno_vehiculo')
+        .select('id, traslado:traslado_interno!inner(id, estado, numero)')
+        .eq('vehiculo_id', vehiculoId)
+        .eq('disponibilidad', 'reservado')
+        .in('traslado.estado', [...ESTADOS_ACTIVOS_TRASLADO])
+        .limit(1),
+    ]);
+    const error = reservas.error || traslados.error;
+    if (error) return mensajeErrorUsuario(error, 'No se pudo verificar la disponibilidad del vehículo.');
+    if ((reservas.data ?? []).length > 0) return 'Ese vehículo ya está reservado en otra solicitud activa.';
 
-      if (reservaActiva && reservaActiva.length > 0) {
-        return { success: false, error: 'Ese vehículo ya está reservado en otra solicitud activa.' };
-      }
-
-      const errorUbicacion = await SolicitudesService.validarVehiculosConUbicacion(admin, [vehiculoId]);
-      if (errorUbicacion) return { success: false, error: errorUbicacion };
-
-      if (actual.tipo_solicitud === 'venta') {
-        const { data: veh } = await admin.from('vehiculo').select('ubicacion').eq('id', vehiculoId).maybeSingle();
-        const errorClase = errorAgregarVehiculo(
-          Boolean(actual.sin_traslado),
-          actual.tipo_solicitud,
-          actual.sucursal_destino,
-          (veh as { ubicacion: number | null } | null)?.ubicacion
-        );
-        if (errorClase) return { success: false, error: errorClase };
-      }
-
-      const { data, error } = await admin
-        .from('solicitud_vehiculo')
-        .insert({
-          solicitud_id: solicitudId,
-          vehiculo_id: vehiculoId,
-          disponibilidad: 'reservado',
-        })
-        .select('id')
-        .single();
-
-      if (error) return { success: false, error: mensajeErrorUsuario(error, 'No se pudo completar la operación.') };
-
-      await this.registrarAuditoria(
-        usuarioId,
-        'solicitud_vehiculo',
-        (data as unknown as { id: string }).id,
-        'ASIGNACION_VEHICULO',
-        null,
-        { solicitud_id: solicitudId, vehiculo_id: vehiculoId }
-      );
-      return { success: true };
-    } catch (err: unknown) {
-      return { success: false, error: mensajeErrorUsuario(err, 'Error inesperado al reservar vehículo') };
-    }
+    const fila = ((traslados.data ?? []) as unknown as Array<{ traslado?: { id: string; numero: number | null } | null }>)[0];
+    if (!fila) return null;
+    const codigo = fila.traslado ? ` ${codigoTraslado(fila.traslado)}` : '';
+    return `Ese vehículo está en el traslado interno${codigo}: se puede pedir cuando llegue a su destino.`;
   }
 
-  static async quitarVehiculo(
+  /**
+   * Cambia el vehículo de una solicitud antes del despacho. Cada solicitud
+   * lleva uno solo, así que se reemplaza (no se agregan ni se quitan).
+   */
+  static async cambiarVehiculo(
     solicitudVehiculoId: string,
+    nuevoVehiculoId: string,
     usuarioId: string
-  ): Promise<{ success: boolean; error?: string }> {
+  ): Promise<{ success: boolean; solicitudId?: string; detalle?: string; error?: string }> {
     try {
       const admin = createAdminClient();
 
       const { data: sv } = await admin
         .from('solicitud_vehiculo')
-        .select('id, solicitud_id, vehiculo_id')
+        .select('id, solicitud_id, vehiculo_id, sucursal_origen, vehiculo(chasis)')
         .eq('id', solicitudVehiculoId)
         .maybeSingle();
-
       if (!sv) return { success: false, error: 'Reserva no encontrada.' };
+      const reserva = sv as unknown as {
+        solicitud_id: string;
+        vehiculo_id: string;
+        sucursal_origen: number | null;
+        vehiculo?: { chasis: string } | null;
+      };
 
-      const svRow = sv as unknown as { solicitud_id: string; vehiculo_id: string };
-      const actual = await this.getSolicitudById(svRow.solicitud_id);
+      const actual = await this.getSolicitudById(reserva.solicitud_id);
       if (!actual) return { success: false, error: 'Solicitud no encontrada.' };
       if (!ESTADOS_PRE_DESPACHO.includes(actual.estado)) {
-        return { success: false, error: 'Los vehículos solo se gestionan pre-despacho.' };
+        return { success: false, error: 'El vehículo solo se puede cambiar antes de programar el traslado.' };
+      }
+      if (reserva.vehiculo_id === nuevoVehiculoId) {
+        return { success: false, error: 'Ese vehículo ya es el de la solicitud.' };
       }
 
-      const { count } = await admin
+      const errorOcupado = await SolicitudesService.errorVehiculoOcupado(admin, nuevoVehiculoId);
+      if (errorOcupado) return { success: false, error: errorOcupado };
+      const errorUbicacion = await SolicitudesService.validarVehiculosConUbicacion(admin, [nuevoVehiculoId]);
+      if (errorUbicacion) return { success: false, error: errorUbicacion };
+
+      const { data: veh, error: vehError } = await admin
+        .from('vehiculo')
+        .select('ubicacion, chasis')
+        .eq('id', nuevoVehiculoId)
+        .maybeSingle();
+      if (vehError) return { success: false, error: mensajeErrorUsuario(vehError, 'No se pudo verificar dónde está el vehículo.') };
+      const origen = (veh as { ubicacion: number | null } | null)?.ubicacion ?? null;
+
+      const errorClase = errorCambiarVehiculo(Boolean(actual.sin_traslado), actual.tipo_solicitud, actual.sucursal_destino, origen);
+      if (errorClase) return { success: false, error: errorClase };
+
+      // La fecha límite debe alcanzar para la nueva ruta. Pendiente de
+      // aprobación, la fija el jefe de local al aprobar. Si tampoco alcanzaba
+      // para el vehículo anterior (el plazo ya corrió), no es un motivo nuevo.
+      if (actual.estado !== 'pendiente_aprobacion' && actual.fecha_limite && !actual.sin_traslado) {
+        const destino = actual.sucursal_destino ?? actual.sucursal;
+        const limite = actual.fecha_limite.slice(0, 10);
+        const errorPlazo = await SolicitudesService.errorPlazoDesdeOrigenes(admin, limite, [origen], destino);
+        if (errorPlazo && !(await SolicitudesService.errorPlazoDesdeOrigenes(admin, limite, [reserva.sucursal_origen], destino))) {
+          return { success: false, error: errorPlazo };
+        }
+      }
+
+      const { data: cambiada, error } = await admin
         .from('solicitud_vehiculo')
-        .select('id', { count: 'exact', head: true })
-        .eq('solicitud_id', svRow.solicitud_id);
-
-      if (count !== null && count <= 1) {
-        return { success: false, error: 'Una solicitud debe tener al menos un vehículo asociado.' };
-      }
-
-      const { error } = await admin.from('solicitud_vehiculo').delete().eq('id', solicitudVehiculoId);
-      if (error) return { success: false, error: mensajeErrorUsuario(error, 'No se pudo completar la operación.') };
+        .update({ vehiculo_id: nuevoVehiculoId, sucursal_origen: origen, numero_guia: null })
+        .eq('id', solicitudVehiculoId)
+        .eq('vehiculo_id', reserva.vehiculo_id)
+        .select('id');
+      if (error) return { success: false, error: mensajeErrorUsuario(error, 'No se pudo cambiar el vehículo.') };
+      if (Array.isArray(cambiada) && cambiada.length === 0) return { success: false, error: MENSAJE_CONFLICTO_ESTADO };
 
       await this.registrarAuditoria(
         usuarioId,
-        'solicitud_vehiculo',
-        solicitudVehiculoId,
-        'CAMBIO_DISPONIBILIDAD_VEHICULO',
-        { disponibilidad: 'reservado' },
-        { disponibilidad: 'liberado' }
+        'solicitud',
+        reserva.solicitud_id,
+        'cambio_vehiculo',
+        { vehiculo_id: reserva.vehiculo_id, sucursal_origen: reserva.sucursal_origen },
+        { vehiculo_id: nuevoVehiculoId, sucursal_origen: origen }
       );
-      return { success: true };
+      const chasisNuevo = (veh as { chasis?: string } | null)?.chasis ?? 'otro vehículo';
+      return {
+        success: true,
+        solicitudId: reserva.solicitud_id,
+        detalle: `Cambio de vehículo: ${reserva.vehiculo?.chasis ?? 'el anterior'} por ${chasisNuevo}.`,
+      };
     } catch (err: unknown) {
-      return { success: false, error: mensajeErrorUsuario(err, 'Error inesperado al liberar vehículo') };
+      return { success: false, error: mensajeErrorUsuario(err, 'Error inesperado al cambiar el vehículo') };
     }
   }
 
@@ -2102,12 +2143,12 @@ export class SolicitudesService {
       if (!['priorizada', 'asignada'].includes(actual.estado)) {
         return { success: false, error: 'Solo las solicitudes Priorizadas o Asignadas pueden calendarizarse.' };
       }
-
-      // No se puede calendarizar en una fecha anterior a hoy
-      const hoy = new Date();
-      const hoyISO = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}-${String(hoy.getDate()).padStart(2, '0')}`;
-      if (fechaDespacho.slice(0, 10) < hoyISO) {
-        return { success: false, error: 'No puedes programar el traslado en una fecha anterior a hoy.' };
+      // La ven la Logística de la zona que pide y la de la zona de salida: solo una la programa.
+      if (rolActor === 'logistica' && actual.estado === 'asignada' && actual.logistica_id && actual.logistica_id !== usuarioId) {
+        return {
+          success: false,
+          error: 'La solicitud está asignada a otro usuario de Logística. Para programarla tú, primero usa "Soltar" y luego "Asignarme".',
+        };
       }
 
       const errEstado = await SolicitudesService.actualizarSiEstado(admin, id, actual.estado, {
@@ -2172,6 +2213,10 @@ export class SolicitudesService {
           posicion_prioridad: siguiente,
           fecha_tentativa_despacho: null,
           logistica_id: null,
+          // El camión era para esa fecha: se vuelve a elegir al programar.
+          transportista_id: null,
+          patente_camion: null,
+          conductor_nombre: null,
         });
       if (errEstado) return { success: false, error: errEstado };
 
@@ -2180,7 +2225,12 @@ export class SolicitudesService {
         'solicitud',
         id,
         'descalendarizacion',
-        { estado: 'calendarizada', fecha_tentativa_despacho: actual.fecha_tentativa_despacho },
+        {
+          estado: 'calendarizada',
+          fecha_tentativa_despacho: actual.fecha_tentativa_despacho,
+          patente_camion: actual.patente_camion ?? null,
+          conductor_nombre: actual.conductor_nombre ?? null,
+        },
         { estado: 'priorizada', posicion_prioridad: siguiente, fecha_tentativa_despacho: null }
       );
 
@@ -2385,7 +2435,9 @@ export class SolicitudesService {
    * calendarizada sin sacarla de ese estado. La fecha anterior, la nueva y el
    * motivo quedan en la auditoría (`accion = 'recalendarizacion'`), que es la
    * fuente de las métricas de recalendarizaciones.
-   * `transportistaId` (opcional): cambia el transportista junto con la fecha.
+   * `transporte` (opcional): cambia el camión o el transportista. Con la misma
+   * fecha se cambia solo el transporte (`soloTransporte`): se audita como
+   * `cambio_transporte`, que no cuenta como reprogramación.
    */
   static async recalendarizarSolicitud(
     id: string,
@@ -2393,7 +2445,7 @@ export class SolicitudesService {
     usuarioId: string,
     motivo?: string | null,
     transporte?: AsignacionTransporte | null
-  ): Promise<{ success: boolean; fechaAnterior?: string | null; error?: string }> {
+  ): Promise<{ success: boolean; fechaAnterior?: string | null; soloTransporte?: boolean; error?: string }> {
     try {
       const admin = createAdminClient();
 
@@ -2411,9 +2463,7 @@ export class SolicitudesService {
       }
 
       const fechaAnterior = actual.fecha_tentativa_despacho;
-      if (fechaAnterior && fechaAnterior.slice(0, 10) === nuevaFecha.slice(0, 10)) {
-        return { success: false, error: 'La nueva fecha es igual a la fecha programada.' };
-      }
+      const mismaFecha = !!fechaAnterior && fechaAnterior.slice(0, 10) === nuevaFecha.slice(0, 10);
 
       // R10: el transporte se cambia solo si se indica uno distinto del actual.
       let nuevoTransporte: DatosTransporte | null = null;
@@ -2427,6 +2477,9 @@ export class SolicitudesService {
           d.conductor_nombre === (actual.conductor_nombre ?? null);
         if (!igual) nuevoTransporte = d;
       }
+      if (mismaFecha && !nuevoTransporte) {
+        return { success: false, error: 'No hay cambios: elige otra fecha, otro camión u otro transportista.' };
+      }
       const transporteAnterior = {
         transportista_id: actual.transportista_id ?? null,
         patente_camion: actual.patente_camion ?? null,
@@ -2434,7 +2487,7 @@ export class SolicitudesService {
       };
 
       const errEstado = await SolicitudesService.actualizarSiEstado(admin, id, actual.estado, {
-        fecha_tentativa_despacho: nuevaFecha,
+        ...(mismaFecha ? {} : { fecha_tentativa_despacho: nuevaFecha }),
         ...(nuevoTransporte ?? {}),
       });
       if (errEstado) return { success: false, error: errEstado };
@@ -2443,7 +2496,7 @@ export class SolicitudesService {
         usuarioId,
         'solicitud',
         id,
-        'recalendarizacion',
+        mismaFecha ? 'cambio_transporte' : 'recalendarizacion',
         {
           fecha_tentativa_despacho: fechaAnterior,
           ...(nuevoTransporte ? transporteAnterior : {}),
@@ -2455,7 +2508,7 @@ export class SolicitudesService {
         }
       );
 
-      return { success: true, fechaAnterior };
+      return { success: true, fechaAnterior, ...(mismaFecha ? { soloTransporte: true } : {}) };
     } catch (err: unknown) {
       return { success: false, error: mensajeErrorUsuario(err, 'Error inesperado al reprogramar') };
     }
@@ -2524,6 +2577,9 @@ export class SolicitudesService {
       if (actual.estado !== 'entregada') {
         return { success: false, error: 'Solo las solicitudes Recepcionadas pueden entregarse al cliente.' };
       }
+      if (actual.tipo_solicitud === 'evento') {
+        return { success: false, error: 'Un evento no se entrega a un cliente: registra el regreso del vehículo.' };
+      }
 
       const usuario = await SolicitudesService.getUsuarioRolSucursal(admin, usuarioId);
       if (!usuario) return { success: false, error: 'Usuario no encontrado.' };
@@ -2560,6 +2616,44 @@ export class SolicitudesService {
       return { success: true };
     } catch (err: unknown) {
       return { success: false, error: mensajeErrorUsuario(err, 'Error inesperado al finalizar') };
+    }
+  }
+
+  /**
+   * Cierra un evento: el vehículo volvió y queda disponible en la sucursal
+   * indicada. Hasta entonces sigue ocupado (decisión 2026-12-15). La función
+   * SQL `fn_registrar_regreso_evento` hace todo en una transacción.
+   */
+  static async registrarRegresoEvento(
+    id: string,
+    ubicacionId: number,
+    usuarioId: string
+  ): Promise<{ success: boolean; error?: string }> {
+    try {
+      if (!Number.isInteger(ubicacionId) || ubicacionId <= 0) {
+        return { success: false, error: 'Indica a qué sucursal volvió el vehículo.' };
+      }
+      const actual = await this.getSolicitudById(id);
+      if (!actual) return { success: false, error: 'Solicitud no encontrada.' };
+      if (actual.tipo_solicitud !== 'evento' || actual.estado !== 'entregada') {
+        return { success: false, error: 'Solo se registra el regreso de un vehículo que está en un evento.' };
+      }
+
+      const admin = createAdminClient();
+      const { error } = await admin.rpc('fn_registrar_regreso_evento', { p_solicitud_id: id, p_ubicacion: ubicacionId });
+      if (error) return { success: false, error: mensajeErrorUsuario(error, 'No se pudo registrar el regreso.') };
+
+      await this.registrarAuditoria(
+        usuarioId,
+        'solicitud',
+        id,
+        'regreso_evento',
+        { estado: 'entregada' },
+        { estado: 'finalizada', ubicacion: ubicacionId }
+      );
+      return { success: true };
+    } catch (err: unknown) {
+      return { success: false, error: mensajeErrorUsuario(err, 'Error inesperado al registrar el regreso') };
     }
   }
 
@@ -2634,6 +2728,42 @@ export class SolicitudesService {
       return { success: true };
     } catch (err: unknown) {
       return { success: false, error: mensajeErrorUsuario(err, 'Error inesperado al asignar la solicitud') };
+    }
+  }
+
+  /** Suelta una solicitud `asignada`: vuelve al final de la cola de su sucursal, sin encargado. */
+  static async desasignarEncargado(id: string, usuarioId: string): Promise<{ success: boolean; error?: string }> {
+    try {
+      const admin = createAdminClient();
+
+      const actual = await this.getSolicitudById(id);
+      if (!actual) return { success: false, error: 'Solicitud no encontrada.' };
+      if (actual.estado !== 'asignada') {
+        return { success: false, error: 'Solo las solicitudes Asignadas pueden soltarse.' };
+      }
+
+      const cola = await this.getColaPriorizada(actual.sucursal);
+      const siguiente = (cola[cola.length - 1]?.posicion_prioridad ?? 0) + 1;
+
+      const errEstado = await SolicitudesService.actualizarSiEstado(admin, id, actual.estado, {
+        estado: 'priorizada',
+        posicion_prioridad: siguiente,
+        logistica_id: null,
+      });
+      if (errEstado) return { success: false, error: errEstado };
+
+      await this.registrarAuditoria(
+        usuarioId,
+        'solicitud',
+        id,
+        'desasignacion_logistica',
+        { estado: 'asignada', logistica_id: actual.logistica_id ?? null },
+        { estado: 'priorizada', logistica_id: null, posicion_prioridad: siguiente }
+      );
+
+      return { success: true };
+    } catch (err: unknown) {
+      return { success: false, error: mensajeErrorUsuario(err, 'Error inesperado al soltar la solicitud') };
     }
   }
 

@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { requireProfile, requireRole } from '@/lib/auth/guards';
 import { mensajeErrorUsuario } from '@/lib/errores';
-import { hoyChile } from '@/lib/ausencias';
+import { hoyISO } from '@/lib/fechas';
 import { AusenciaService } from '@/services/ausencia.service';
 
 const MENSAJE_SOLO_ADMIN = 'Solo el administrador gestiona las ausencias de Logística.';
@@ -25,7 +25,7 @@ export async function crearAusenciaAction(datos: AusenciaFormData) {
   try {
     const profile = await requireProfile();
     requireRole(profile, ['administrador'], MENSAJE_SOLO_ADMIN);
-    const res = await AusenciaService.crear(datos, profile.id, hoyChile());
+    const res = await AusenciaService.crear(datos, profile.id, hoyISO());
     if (res.success) revalidatePath(RUTA);
     return res;
   } catch (err: unknown) {

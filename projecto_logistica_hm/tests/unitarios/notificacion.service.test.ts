@@ -818,3 +818,15 @@ describe('NotificacionService.notificarLoteTraslados', () => {
     expect((await NotificacionService.notificarLoteTraslados(['a', 'b'], 'log')).enviados).toBe(0);
   });
 });
+
+describe('NotificacionService.logisticaDeSucursales', () => {
+  it('should_merge_zones_without_repeating_users', async () => {
+    const spy = vi.spyOn(NotificacionService, 'logisticaDeSucursal').mockImplementation(async (id) =>
+      id === 1 ? [persona('a'), persona('b')] : [persona('b')]
+    );
+    const res = await NotificacionService.logisticaDeSucursales([1, 2, 2]);
+    expect(res.map((d) => d.id)).toEqual(['a', 'b']);
+    expect(spy).toHaveBeenCalledTimes(2);
+    spy.mockRestore();
+  });
+});

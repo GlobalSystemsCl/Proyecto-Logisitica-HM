@@ -222,6 +222,10 @@ export interface DatosCorreo {
   /** Estado actual (insistencia) y estado antes de cancelar. */
   estado?: string | null;
   estadoAnterior?: string | null;
+  /** Reprogramación que solo cambió el camión o el transportista: la fecha es la misma. */
+  soloTransporte?: boolean;
+  /** Solicitud de evento: no hay cliente; el vehículo vuelve a una sucursal. */
+  esEvento?: boolean;
   /** Texto del usuario: mensaje de la insistencia o de la observación. */
   mensaje?: string | null;
   canceladoPor?: string | null;
@@ -359,13 +363,15 @@ export function plantillaCorreo(evento: EventoNotificacion, d: DatosCorreo): Pla
       extra: [fila('Fecha de despacho', d.fechaProgramada), fila('Transportista', d.transportista), fila('Retiro en', d.retiroEn)],
     },
     solicitud_recalendarizada: {
-      asunto: `${prefijo}Traslado de la solicitud ${c} reprogramado`,
-      titulo: 'Traslado reprogramado',
-      intro: 'Logística cambió la fecha de despacho del traslado. Revisa la nueva fecha.',
-      etiqueta: { texto: 'Reprogramada', tono: 'aviso' },
+      asunto: `${prefijo}Traslado de la solicitud ${c} ${d.soloTransporte ? 'con otro transporte' : 'reprogramado'}`,
+      titulo: d.soloTransporte ? 'Cambio de transporte' : 'Traslado reprogramado',
+      intro: d.soloTransporte
+        ? 'Logística cambió el camión o el transportista. La fecha de despacho se mantiene.'
+        : 'Logística cambió la fecha de despacho del traslado. Revisa la nueva fecha.',
+      etiqueta: { texto: d.soloTransporte ? 'Cambio de transporte' : 'Reprogramada', tono: 'aviso' },
       extra: [
-        fila('Fecha anterior', d.fechaAnterior),
-        fila('Nueva fecha de despacho', d.fechaProgramada),
+        d.soloTransporte ? null : fila('Fecha anterior', d.fechaAnterior),
+        fila(d.soloTransporte ? 'Fecha de despacho' : 'Nueva fecha de despacho', d.fechaProgramada),
         fila('Transportista', d.transportista),
         fila('Retiro en', d.retiroEn),
         fila('Motivo', d.motivo),
@@ -397,7 +403,9 @@ export function plantillaCorreo(evento: EventoNotificacion, d: DatosCorreo): Pla
       titulo: novedades ? 'Vehículo recibido con novedades' : 'Vehículo recibido',
       intro: novedades
         ? 'El vehículo llegó a destino, pero se registraron novedades en la recepción.'
-        : 'El vehículo llegó a destino y quedó listo para la entrega al cliente.',
+        : d.esEvento
+          ? 'El vehículo llegó al evento. Sigue ocupado hasta que se registre su regreso.'
+          : 'El vehículo llegó a destino y quedó listo para la entrega al cliente.',
       etiqueta: novedades ? { texto: 'Recibida con novedades', tono: 'aviso' } : { texto: 'Recibida', tono: 'exito' },
       extra: [fila('Recibida', d.fechaRecepcion), fila('Observación de la recepción', d.observacion)],
     },
@@ -411,9 +419,11 @@ export function plantillaCorreo(evento: EventoNotificacion, d: DatosCorreo): Pla
     solicitud_finalizada: {
       asunto: `Solicitud ${c} finalizada`,
       titulo: 'Solicitud finalizada',
-      intro: 'El vehículo se entregó al cliente y la solicitud quedó cerrada.',
+      intro: d.esEvento
+        ? 'El vehículo volvió del evento, quedó disponible y la solicitud se cerró.'
+        : 'El vehículo se entregó al cliente y la solicitud quedó cerrada.',
       etiqueta: { texto: 'Finalizada', tono: 'exito' },
-      extra: [fila('Entregada al cliente', d.fechaEntrega)],
+      extra: [fila(d.esEvento ? 'Regreso registrado' : 'Entregada al cliente', d.fechaEntrega)],
     },
     solicitud_cancelada: {
       asunto: `Solicitud ${c} cancelada`,
@@ -469,11 +479,17 @@ export function plantillaCorreo(evento: EventoNotificacion, d: DatosCorreo): Pla
       extra: [fila('Recibido', d.fechaRecepcion), fila('Observación de la recepción', d.observacion)],
     },
     traslado_interno_cancelado: {
-      asunto: `${prefijo}Traslado interno ${c} cancelado en tránsito`,
+      asunto: `${prefijo}Traslado interno ${c} ${d.estadoAnterior === 'pendiente' ? 'cancelado' : 'cancelado en tránsito'}`,
       titulo: 'Traslado interno cancelado',
-      intro: 'Logística canceló el traslado interno mientras estaba en tránsito.',
+      intro:
+        d.estadoAnterior === 'pendiente'
+          ? 'Se canceló el traslado interno antes de salir. El vehículo sigue en su sucursal de origen.'
+          : 'Logística canceló el traslado interno mientras estaba en tránsito.',
       etiqueta: { texto: 'Cancelado', tono: 'alerta' },
-      extra: [fila('Motivo', d.motivo), ['Ubicación del vehículo', d.ubicacionFinal || 'Sin sucursal asignada']],
+      extra: [
+        fila('Motivo', d.motivo),
+        ['Ubicación del vehículo', d.ubicacionFinal || (d.estadoAnterior === 'pendiente' ? d.origen : 'Sin sucursal asignada')],
+      ],
     },
   };
 

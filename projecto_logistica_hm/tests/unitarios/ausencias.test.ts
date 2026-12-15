@@ -1,18 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { accionPendiente, hoyChile, rangosSeCruzan, validarAusencia, zonasTemporales } from '@/lib/ausencias';
+import { accionPendiente, rangosSeCruzan, validarAusencia, zonasTemporales } from '@/lib/ausencias';
 
 const HOY = '2026-11-12';
 const base = { titularId: 'u1', sustitutoId: 'u2', desde: '2026-11-15', hasta: '2026-11-30' };
 
 beforeEach(() => {
   vi.clearAllMocks();
-});
-
-describe('hoyChile', () => {
-  it('should_use_chile_date_even_when_utc_is_already_the_next_day', () => {
-    expect(hoyChile(new Date('2026-11-13T01:30:00Z'))).toBe('2026-11-12');
-    expect(hoyChile(new Date('2026-11-13T12:00:00Z'))).toBe('2026-11-13');
-  });
 });
 
 describe('validarAusencia', () => {

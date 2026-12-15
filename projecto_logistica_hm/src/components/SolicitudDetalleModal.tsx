@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowLeft,
+  ArrowLeftRight,
   Car,
   MapPin,
   ArrowUp,
@@ -10,9 +11,8 @@ import {
   Loader2,
   Building2,
   Phone,
-  Mail,
   Plus,
-  X,
+  Mail,
   FileText,
   Ban,
   Trash2,
@@ -23,9 +23,9 @@ import {
   UserCheck,
   XCircle,
 } from 'lucide-react';
+import { ESTADOS_PRE_DESPACHO } from '@/lib/estadosSolicitud';
 import {
-  agregarVehiculoAction,
-  quitarVehiculoAction,
+  cambiarVehiculoAction,
   agregarObservacionAction,
   getObservacionesAction,
   getAuditoriaAction,
@@ -50,7 +50,7 @@ import { formatFecha } from '@/lib/fechas';
 import { codigoSolicitud } from '@/lib/codigoSolicitud';
 import { extraerMotivoRechazo } from '@/lib/motivoRechazo';
 import { UsuarioNombreBoton } from '@/components/usuario-info-modal';
-import { ETIQUETA_FECHA_LIMITE, etiquetaTipoSolicitud } from '@/lib/textos';
+import { ETIQUETA_FECHA_LIMITE, etiquetaTipoSolicitud, etiquetaEstadoEvento } from '@/lib/textos';
 import { origenSolicitud } from '@/lib/origenSolicitud';
 import { DESCRIPCION_DISPONIBILIDAD, ETIQUETA_DISPONIBILIDAD, tieneUbicacion } from '@/lib/vehiculo';
 import { ACEPTA_DOCUMENTOS, admiteVistaPrevia, esImagen, TEXTO_FORMATOS_DOCUMENTO } from '@/lib/archivos';
@@ -75,13 +75,6 @@ const estadoConfig: Record<EstadoSolicitud, { label: string; color: string }> = 
   cancelada: { label: 'Cancelada', color: 'bg-red-50 text-red-700 border-red-200' },
   rechazada: { label: 'Rechazada', color: 'bg-red-50 text-red-700 border-red-200' },
 };
-
-const PRE_DESPACHO: EstadoSolicitud[] = [
-  'pendiente_aprobacion',
-  'aprobada',
-  'pendiente',
-  'priorizada',
-];
 
 
 function formatTamano(bytes: number): string {
@@ -140,6 +133,10 @@ function getTimelineInfo(a: AuditoriaEntry): { label: string; dotClass: string; 
     asignacion_logistica: { label: 'Encargado de Logística asignado', dotClass: 'bg-blue-500', textClass: 'text-blue-600' },
     calendarizacion: { label: 'Programada', dotClass: 'bg-emerald-500', textClass: 'text-emerald-600' },
     recalendarizacion: { label: 'Reprogramada', dotClass: 'bg-purple-500', textClass: 'text-purple-600' },
+    cambio_transporte: { label: 'Cambio de transporte', dotClass: 'bg-purple-500', textClass: 'text-purple-600' },
+    cambio_vehiculo: { label: 'Vehículo cambiado', dotClass: 'bg-neutral-400', textClass: 'text-neutral-600' },
+    regreso_evento: { label: 'Regreso del evento', dotClass: 'bg-black', textClass: 'text-black' },
+    desasignacion_logistica: { label: 'Soltada por Logística', dotClass: 'border-2 border-blue-500 bg-white', textClass: 'text-blue-600' },
     descalendarizacion: { label: 'Programación quitada', dotClass: 'border-2 border-emerald-500 bg-white', textClass: 'text-emerald-700' },
     despacho: { label: 'Despachada', dotClass: 'bg-sky-500', textClass: 'text-sky-600' },
     despacho_revertido: { label: 'Despacho revertido', dotClass: 'border-2 border-sky-500 bg-white', textClass: 'text-sky-700' },
@@ -184,6 +181,14 @@ function getTimelineDescription(a: AuditoriaEntry): string | null {
       const motivo = val?.motivo;
       return `${fecha ? `Nueva fecha de traslado: ${formatFecha(String(fecha))}` : 'Traslado reprogramado'}${motivo ? `. Motivo: ${String(motivo)}` : ''}`;
     }
+    case 'cambio_transporte':
+      return `Nuevo camión o transportista; la fecha se mantiene${val?.motivo ? `. Motivo: ${String(val.motivo)}` : ''}`;
+    case 'regreso_evento':
+      return 'El vehículo volvió del evento y quedó disponible';
+    case 'cambio_vehiculo':
+      return 'Se reemplazó el vehículo de la solicitud';
+    case 'desasignacion_logistica':
+      return 'Devuelta a la cola de prioridades, sin encargado';
     case 'asignacion_logistica':
       return 'Se asignó el encargado de Logística';
     case 'CAMBIO_ESTADO':
@@ -408,55 +413,38 @@ export default function SolicitudDetalleModal({
   // Se compara por chasis: muchos vehículos no tienen patente y comparar por
   // patente (null === null) ocultaba todos los demás sin patente. R6: solo los
   // que tienen sucursal de origen.
-  const vehiculosDisponiblesParaAgregar = vehiculosInventario
+  const vehiculosParaCambiar = vehiculosInventario
     .filter((v) => !v.reservado_en_activa && tieneUbicacion(v))
     .filter((v) => !vehiculosLocal.some((adj) => adj.chasis === v.chasis));
 
-  async function handleAgregarVehiculo() {
-    if (!nuevoVehiculoId || isSubmitting) return;
-    setIsSubmitting(true);
-    try {
-      const inventario = vehiculosInventario.find((v) => v.id === nuevoVehiculoId);
-      const result = await agregarVehiculoAction(solicitud.id, nuevoVehiculoId);
-      if (!result.success) {
-        onMensaje('error', result.error || 'Error.');
-      } else {
-        onMensaje('success', result.message || 'Reservado.');
-        if (inventario) {
-          const nuevo: VehiculoAsociado = {
-            solicitud_vehiculo_id: `temp-${inventario.id}`,
-            disponibilidad: 'reservado',
-            patente: inventario.patente,
-            chasis: inventario.chasis,
-            marca: inventario.marca,
-            modelo: inventario.modelo,
-            anio: inventario.anio,
-            color: inventario.color,
-          };
-          setVehiculosLocal((prev) => [...prev, nuevo]);
-        }
-        setNuevoVehiculoId('');
-      }
-    } finally {
-      setIsSubmitting(false);
-    }
-  }
+  const puedeCambiarVehiculo =
+    puedeGestionarVehiculos && ESTADOS_PRE_DESPACHO.includes(solicitud.estado) && vehiculosLocal.length === 1;
 
-  async function handleQuitarVehiculo(svId: string) {
-    if (isSubmitting) return;
-    if (svId.startsWith('temp-')) {
-      setVehiculosLocal((prev) => prev.filter((v) => v.solicitud_vehiculo_id !== svId));
-      return;
-    }
+  async function handleCambiarVehiculo() {
+    const actual = vehiculosLocal[0];
+    const nuevo = vehiculosInventario.find((v) => v.id === nuevoVehiculoId);
+    if (!actual || !nuevo || isSubmitting) return;
     setIsSubmitting(true);
     try {
-      const result = await quitarVehiculoAction(svId);
+      const result = await cambiarVehiculoAction(actual.solicitud_vehiculo_id, nuevo.id);
       if (!result.success) {
-        onMensaje('error', result.error || 'Error.');
-      } else {
-        onMensaje('success', result.message || 'Reserva retirada.');
-        setVehiculosLocal((prev) => prev.filter((v) => v.solicitud_vehiculo_id !== svId));
+        onMensaje('error', result.error || 'No se pudo cambiar el vehículo.');
+        return;
       }
+      onMensaje('success', result.message || 'Vehículo cambiado.');
+      setVehiculosLocal([
+        {
+          ...actual,
+          patente: nuevo.patente,
+          chasis: nuevo.chasis,
+          marca: nuevo.marca,
+          modelo: nuevo.modelo,
+          anio: nuevo.anio,
+          color: nuevo.color,
+          numero_guia: null,
+        },
+      ]);
+      setNuevoVehiculoId('');
     } finally {
       setIsSubmitting(false);
     }
@@ -583,7 +571,7 @@ export default function SolicitudDetalleModal({
               Solicitud {codigoSolicitud(solicitud)}
             </h1>
             <span className={`inline-flex items-center px-3.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider ${estadoConfig[solicitud.estado].color}`}>
-              {estadoConfig[solicitud.estado].label}
+              {etiquetaEstadoEvento(solicitud.tipo_solicitud, solicitud.estado) ?? estadoConfig[solicitud.estado].label}
             </span>
             {solicitud.tipo_solicitud === 'evento' && <BadgeEvento tamano="lg" />}
           </div>
@@ -846,7 +834,7 @@ export default function SolicitudDetalleModal({
                     { label: 'Inicio de tránsito', value: solicitud.fecha_inicio_transito },
                     { label: 'Fecha de recepción', value: solicitud.fecha_recepcion },
                     // QA #13: "Fecha de entrega" (fecha_entrega) se guarda igual que la recepción; se quitó por duplicada.
-                    { label: 'Entrega a cliente', value: solicitud.fecha_entrega_cliente },
+                    { label: solicitud.tipo_solicitud === 'evento' ? 'Regreso del evento' : 'Entrega a cliente', value: solicitud.fecha_entrega_cliente },
                   ].map((f) => (
                     <div key={f.label} className="bg-white px-4 py-3">
                       <p className="text-[11px] font-semibold text-neutral-400 uppercase tracking-wider">{f.label}</p>
@@ -909,13 +897,13 @@ export default function SolicitudDetalleModal({
                 </div>
               </div>
 
-              {/* Vehicles */}
+              {/* Vehículo (uno por solicitud; las antiguas pueden tener más) */}
               <div className="space-y-3">
                 <p className="text-xs font-semibold text-neutral-500 uppercase tracking-wider">
-                  Vehículos asociados ({vehiculosLocal.length})
+                  {vehiculosLocal.length > 1 ? `Vehículos (${vehiculosLocal.length})` : 'Vehículo'}
                 </p>
                 {vehiculosLocal.length === 0 ? (
-                  <p className="text-sm text-neutral-400 italic">Sin vehículos reservados.</p>
+                  <p className="text-sm text-neutral-400 italic">Sin vehículo reservado.</p>
                 ) : (
                   <div className="space-y-2">
                     {vehiculosLocal.map((v) => (
@@ -940,40 +928,31 @@ export default function SolicitudDetalleModal({
                           ) : (
                             <span className="inline-flex items-center px-2 py-0.5 rounded-lg text-[10px] font-semibold bg-white text-neutral-500 border border-neutral-300" title={DESCRIPCION_DISPONIBILIDAD.liberado}>{ETIQUETA_DISPONIBILIDAD.liberado}</span>
                           )}
-                          {PRE_DESPACHO.includes(solicitud.estado) && puedeGestionarVehiculos && (
-                            <button
-                              onClick={() => handleQuitarVehiculo(v.solicitud_vehiculo_id)}
-                              disabled={isSubmitting}
-                              title="Quitar reserva"
-                              className="p-1 rounded-lg text-neutral-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer disabled:opacity-40"
-                            >
-                              <X className="w-3.5 h-3.5" />
-                            </button>
-                          )}
                         </div>
                       </div>
                     ))}
                   </div>
                 )}
-                {PRE_DESPACHO.includes(solicitud.estado) && puedeGestionarVehiculos && (
+                {puedeCambiarVehiculo && (
                   <div className="flex items-center gap-2 pt-1">
                     <select
                       value={nuevoVehiculoId}
+                      aria-label="Cambiar vehículo"
                       onChange={(e) => setNuevoVehiculoId(e.target.value)}
                       className="flex-1 px-3 py-2 bg-white border border-neutral-300 rounded-xl text-sm text-neutral-900 focus:outline-none focus:ring-2 focus:ring-neutral-900"
                     >
-                      <option value="">Agregar vehículo...</option>
-                      {vehiculosDisponiblesParaAgregar.map((v) => (
+                      <option value="">Cambiar por otro vehículo...</option>
+                      {vehiculosParaCambiar.map((v) => (
                         <option key={v.id} value={v.id}>{v.patente || v.chasis} — {v.marca} {v.modelo}{v.anio ? ` (${v.anio})` : ''}</option>
                       ))}
                     </select>
                     <button
                       type="button"
-                      onClick={handleAgregarVehiculo}
+                      onClick={handleCambiarVehiculo}
                       disabled={!nuevoVehiculoId || isSubmitting}
                       className="inline-flex items-center gap-1.5 px-4 py-2 bg-neutral-900 hover:bg-neutral-700 text-white text-sm font-semibold rounded-xl disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
                     >
-                      <Plus className="w-4 h-4" /> Reservar
+                      <ArrowLeftRight className="w-4 h-4" /> Cambiar
                     </button>
                   </div>
                 )}

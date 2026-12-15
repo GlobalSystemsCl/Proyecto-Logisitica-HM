@@ -142,6 +142,9 @@ export interface DatosNotificacionApp {
   fechaAnterior?: string | null;
   motivo?: string | null;
   conNovedades?: boolean;
+  estadoAnterior?: string | null;
+  soloTransporte?: boolean;
+  esEvento?: boolean;
   /** Texto del usuario: mensaje de la insistencia o de la observación. */
   mensaje?: string | null;
 }
@@ -172,8 +175,10 @@ export function textoNotificacion(evento: EventoApp, d: DatosNotificacionApp): T
     solicitud_asignada: { titulo: 'Logística asignada', mensaje: `La solicitud ${ref} ya tiene Logística asignada.` },
     solicitud_calendarizada: { titulo: 'Traslado programado', mensaje: `El traslado de la solicitud ${ref} quedó programado${fecha}.` },
     solicitud_recalendarizada: {
-      titulo: 'Traslado reprogramado',
-      mensaje: `El traslado de la solicitud ${ref} se reprogramó${fecha}${d.fechaAnterior ? ` (antes: ${d.fechaAnterior})` : ''}.${motivo}`,
+      titulo: d.soloTransporte ? 'Cambio de transporte' : 'Traslado reprogramado',
+      mensaje: d.soloTransporte
+        ? `Cambió el camión o el transportista del traslado de la solicitud ${ref}. La fecha se mantiene.${motivo}`
+        : `El traslado de la solicitud ${ref} se reprogramó${fecha}${d.fechaAnterior ? ` (antes: ${d.fechaAnterior})` : ''}.${motivo}`,
     },
     solicitud_descalendarizada: { titulo: 'Programación quitada', mensaje: `La solicitud ${ref} volvió a la cola sin fecha de despacho.` },
     solicitud_despachada: { titulo: 'Vehículo en camino', mensaje: `La solicitud ${ref} fue despachada y va en tránsito.` },
@@ -186,7 +191,9 @@ export function textoNotificacion(evento: EventoApp, d: DatosNotificacionApp): T
       titulo: 'Lista para entregar',
       mensaje: `La solicitud ${ref} fue aprobada y el vehículo ya está en la sucursal: no requiere traslado. Puedes entregarlo al cliente.`,
     },
-    solicitud_finalizada: { titulo: 'Entregada al cliente', mensaje: `La solicitud ${ref} se entregó al cliente.` },
+    solicitud_finalizada: d.esEvento
+      ? { titulo: 'Vehículo de regreso', mensaje: `El vehículo de la solicitud ${ref} volvió del evento y quedó disponible.` }
+      : { titulo: 'Entregada al cliente', mensaje: `La solicitud ${ref} se entregó al cliente.` },
     solicitud_cancelada: { titulo: 'Solicitud cancelada', mensaje: `La solicitud ${ref} fue cancelada.${motivo}` },
     solicitud_cancelada_transito: { titulo: 'Traslado cancelado en tránsito', mensaje: `El traslado de la solicitud ${ref} se canceló en tránsito.${motivo}` },
     solicitud_insistencia: { titulo: 'El ejecutivo insiste', mensaje: `El ejecutivo pide avanzar la solicitud ${ref}.${texto}` },
@@ -199,7 +206,7 @@ export function textoNotificacion(evento: EventoApp, d: DatosNotificacionApp): T
     },
     traslado_interno_cancelado: {
       titulo: 'Traslado interno cancelado',
-      mensaje: `El traslado interno ${ref} se canceló en tránsito.${motivo}`,
+      mensaje: `El traslado interno ${ref} se canceló ${d.estadoAnterior === 'pendiente' ? 'antes de salir' : 'en tránsito'}.${motivo}`,
     },
   };
 

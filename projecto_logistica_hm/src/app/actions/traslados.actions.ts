@@ -134,31 +134,43 @@ export async function recibirTrasladoAction(trasladoId: string, recepcion?: Dato
 }
 
 /**
- * R8: Logística cancela un traslado interno en tránsito con un motivo e indica
- * dónde queda el vehículo (`null` = sin ubicación asignada).
- * Solo Logística: a diferencia de `esLogistica`, aquí el administrador queda
- * excluido a propósito (decisión de negocio, 2026-10-13); no agregarlo.
+ * R8: cancela un traslado interno con un motivo. En tránsito se indica dónde
+ * queda el vehículo (`null` = sin ubicación asignada) y solo puede Logística:
+ * el administrador queda excluido a propósito (decisión de negocio,
+ * 2026-10-13, confirmada en QA #47). Pendiente, también el administrador.
  */
 export async function cancelarTrasladoAction(trasladoId: string, motivo: string, ubicacionId: number | null) {
   try {
     const profile = await getProfileOrThrow();
-    // Decisión confirmada el 2026-11-13 (QA #47): el administrador no cancela.
-    if (profile.rol !== 'logistica') {
-      return { success: false, error: 'Solo Logística puede cancelar un traslado en tránsito.' };
+    if (!esLogistica(profile)) {
+      return { success: false, error: 'Solo Logística o el Administrador pueden cancelar traslados.' };
     }
 
-    const result = await TrasladoService.cancelarTraslado(trasladoId, profile.id, motivo, ubicacionId);
+    const result = await TrasladoService.cancelarTraslado(
+      trasladoId,
+      profile.id,
+      motivo,
+      ubicacionId,
+      profile.rol === 'administrador'
+    );
     if (!result.success) return { success: false, error: result.error };
 
+    const pendiente = result.estadoAnterior === 'pendiente';
     enSegundoPlano(async () => {
-      const ubicacion = ubicacionId ? await OrganizacionService.getBranch(ubicacionId) : null;
+      const ubicacion = !pendiente && ubicacionId ? await OrganizacionService.getBranch(ubicacionId) : null;
       await NotificacionService.notificarTrasladoInterno('traslado_interno_cancelado', trasladoId, profile.id, {
         motivo: motivo.trim(),
         ubicacionFinal: ubicacion?.nombre ?? null,
+        estadoAnterior: result.estadoAnterior ?? null,
       });
     });
     revalidarSolicitudes();
-    return { success: true, message: 'Traslado cancelado. Se registró el motivo y la ubicación del vehículo.' };
+    return {
+      success: true,
+      message: pendiente
+        ? 'Traslado cancelado. El vehículo sigue en su sucursal y queda disponible.'
+        : 'Traslado cancelado. Se registró el motivo y la ubicación del vehículo.',
+    };
   } catch (err: unknown) {
     const msg = mensajeErrorUsuario(err, 'Error inesperado');
     return { success: false, error: msg };

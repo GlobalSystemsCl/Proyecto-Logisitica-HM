@@ -15,6 +15,13 @@ describe('mensajeVehiculoOcupado', () => {
     expect(m).toContain('Administrador: admin1@empresa.cl, admin2@empresa.cl');
   });
 
+  it('should_mention_the_internal_transfer_when_it_holds_the_vehicle', () => {
+    const m = mensajeVehiculoOcupado({ chasis: VIN, solicitud_ocupante: null, traslado_ocupante: 'T-15' }, ['a@b.cl']);
+    expect(m).toContain('Este vehículo está en un traslado interno.');
+    expect(m).toContain('Traslado interno: T-15');
+    expect(m).not.toContain('ID de solicitud');
+  });
+
   it('should_use_fallback_texts_when_request_model_or_admins_are_missing', () => {
     const m = mensajeVehiculoOcupado({ chasis: VIN, solicitud_ocupante: null }, ['', '  ']);
     expect(m).toContain('ID de solicitud: no disponible');

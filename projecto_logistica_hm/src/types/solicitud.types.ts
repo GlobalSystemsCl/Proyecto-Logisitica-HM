@@ -58,6 +58,8 @@ export interface SolicitudLista {
   titulo_evento: string | null;
   /** `sucursal.zona_id` — usado para filtrar el alcance de Logística. */
   sucursal_zona_id: number | null;
+  /** Zona de la sucursal de destino (sin destino, en eventos: null). */
+  sucursal_destino_zona_id?: number | null;
   vehiculos: VehiculoAsociado[];
 }
 
@@ -88,7 +90,7 @@ export interface CreateSolicitudCompletaInput {
   sucursal: string;
   sucursal_destino?: string;
   fecha_limite?: string;
-  vehiculo_ids?: string[];
+  vehiculo_id?: string;
   direccion_evento?: string;
   titulo_evento?: string;
 }
@@ -105,6 +107,8 @@ export interface VehiculoInventario {
   reservado_en_activa: boolean;
   /** Número visible (101-15) de la solicitud que lo tiene, si está ocupado. */
   solicitud_ocupante?: string | null;
+  /** Número (T-15) del traslado interno que lo tiene, si está ocupado por uno. */
+  traslado_ocupante?: string | null;
 }
 
 export interface ObservacionEntry {

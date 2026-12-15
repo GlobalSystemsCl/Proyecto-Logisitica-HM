@@ -17,7 +17,7 @@ import {
   aprobarSolicitudAction,
   rechazarSolicitudAction,
 } from '@/app/actions/solicitudes.actions';
-import { SolicitudLista, EstadoSolicitud, VehiculoInventario } from '@/types/solicitud.types';
+import { SolicitudLista, VehiculoInventario } from '@/types/solicitud.types';
 import { UsuarioSucursalAsignada } from '@/types/auth.types';
 import SolicitudDetalleModal from '@/components/SolicitudDetalleModal';
 import BadgeEvento from '@/components/BadgeEvento';
@@ -69,13 +69,6 @@ interface AprobacionesClientProps {
   /** R2: solicitud que se abre al entrar desde una notificación (`?solicitud=`). */
   solicitudInicialId?: string | null;
 }
-
-const PRE_DESPACHO: EstadoSolicitud[] = [
-  'pendiente_aprobacion',
-  'aprobada',
-  'pendiente',
-  'priorizada',
-];
 
 function fechaInputValue(iso: string | null): string {
   if (!iso) return '';
@@ -374,7 +367,7 @@ export default function AprobacionesClient({
             )}
             {minimaAprobacion && (
               <p className="mt-1.5 text-xs text-neutral-500">
-                Desde el {formatFecha(minimaAprobacion.fecha)} por el traslado del vehículo más lejano ({minimaAprobacion.detalle}).
+                Desde el {formatFecha(minimaAprobacion.fecha)} por el traslado del vehículo ({minimaAprobacion.detalle}).
               </p>
             )}
             {!editarFecha && aprobacionFecha && (
@@ -499,9 +492,7 @@ export default function AprobacionesClient({
           }
           onCancelar={() => {}}
           puedeCancelar={false}
-          puedeGestionarVehiculos={
-            PRE_DESPACHO.includes(detailTarget.estado) && puedoRechazar(detailTarget)
-          }
+          puedeGestionarVehiculos={puedoRechazar(detailTarget)}
           currentUserId={viewer.id}
           currentUserRol={viewer.rol}
         />

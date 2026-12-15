@@ -3,6 +3,7 @@ import {
   FILTROS_CALENDARIO_INICIALES,
   agruparPorDia,
   cumpleFiltros,
+  diasDeTraslado,
   desplazar,
   errorFechaProgramacion,
   esFechaValida,
@@ -12,6 +13,8 @@ import {
   hayFiltrosCalendario,
   indicadoresCalendario,
   inicioSemana,
+  llegaTarde,
+  llegadaEstimada,
   rangoVista,
   tituloPeriodo,
 } from '@/lib/calendario';
@@ -240,5 +243,39 @@ describe('indicadoresCalendario', () => {
       sinProgramar: 1,
       reprogramados: 1,
     });
+  });
+});
+
+describe('diasDeTraslado / llegadaEstimada / llegaTarde', () => {
+  const auto = (origen: number, zona: number) => ({ ...sol().vehiculos[0], sucursal_origen: origen, sucursal_origen_zona_id: zona });
+  const ruta = sol({ sucursal: 109, sucursal_destino: 109, sucursal_destino_zona_id: 1, vehiculos: [auto(135, 2)] });
+
+  it('should_use_zone_times_from_departure_to_destination', () => {
+    expect(diasDeTraslado(ruta)).toBe(10);
+    expect(diasDeTraslado({ ...ruta, vehiculos: [auto(109, 1)] })).toBeNull();
+    // Evento: cuenta la zona de la sucursal que lo pide.
+    expect(diasDeTraslado({ ...ruta, sucursal_destino: null, sucursal_zona_id: 3 })).toBe(5);
+  });
+
+  it('should_add_business_days_to_the_dispatch_day', () => {
+    expect(llegadaEstimada('2026-12-15', 2)).toBe('2026-12-17');
+    expect(llegadaEstimada('2026-12-15T00:00:00Z', null)).toBe('2026-12-15');
+  });
+
+  it('should_compare_arrival_with_deadline', () => {
+    expect(llegaTarde('2026-12-15', '2026-12-17', 2)).toBe(false);
+    expect(llegaTarde('2026-12-15', '2026-12-17', 5)).toBe(true);
+    expect(llegaTarde('', '2026-12-17', 5)).toBe(false);
+    expect(estadoPlazo({ ...ruta, fecha_tentativa_despacho: '2026-12-16', fecha_limite: '2026-12-18' }, '2026-12-15')).toBe('fuera_de_plazo');
+  });
+
+  it('should_filter_by_departure_branch_and_zone', () => {
+    const f = FILTROS_CALENDARIO_INICIALES;
+    expect(cumpleFiltros(ruta, { ...f, origen: '135', zona: '2' }, ctx)).toBe(true);
+    expect(cumpleFiltros(ruta, { ...f, origen: '109' }, ctx)).toBe(false);
+  });
+
+  it('should_count_delivered_requests_as_received', () => {
+    expect(cumpleFiltros(sol({ estado: 'finalizada' }), { ...FILTROS_CALENDARIO_INICIALES, estado: 'entregada' }, ctx)).toBe(true);
   });
 });

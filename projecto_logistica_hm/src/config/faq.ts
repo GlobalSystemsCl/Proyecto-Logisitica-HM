@@ -75,7 +75,7 @@ export const PREGUNTAS_FAQ: readonly PreguntaFaq[] = [
     vista: 'general',
     pregunta: '¿Qué es una solicitud de traslado?',
     respuesta:
-      'Es el pedido para mover uno o más vehículos desde una sucursal de origen hacia otra sucursal o hacia un evento. Pasa por aprobación del jefe de local, la cola de prioridades de la sucursal, la programación de Logística, el despacho, la recepción en destino y, en una venta, la entrega al cliente.',
+      'Es el pedido para mover un vehículo (uno por solicitud) desde una sucursal de origen hacia otra sucursal o hacia un evento. Pasa por aprobación del jefe de local, la cola de prioridades de la sucursal, la programación de Logística, el despacho, la recepción en destino y, en una venta, la entrega al cliente.',
   },
   {
     vista: 'general',
@@ -156,7 +156,7 @@ export const PREGUNTAS_FAQ: readonly PreguntaFaq[] = [
     roles: CREAN,
     pregunta: '¿Cómo creo una solicitud?',
     respuesta:
-      'Usa "Nueva Solicitud", elige el tipo (venta o evento), el vehículo (uno por solicitud: si marcas otro, reemplaza al anterior; puedes buscarlo por chasis o patente; solo aparecen los que tienen sucursal de origen, los que están en tránsito o en container no se pueden pedir) y la fecha límite de entrega propuesta. No puede ser anterior a hoy ni al tiempo de traslado entre la zona del vehículo y la del destino, en días hábiles: 2 dentro de una misma zona, 5 entre Santiago y Centro o Sur, 7 entre Centro y Sur, y 10 entre Norte y cualquier otra zona. Bajo la fecha se indica la mínima y la ruta que la fija. Los vehículos que ya están en otra solicitud aparecen como "Ocupado": al tocarlos se muestra en qué solicitud están, su VIN y modelo, y el correo de los administradores por si lo necesitas con urgencia. Si la crea un ejecutivo, en una venta el destino es su sucursal y queda pendiente de aprobación. Si la crea un jefe de local, queda aprobada.',
+      'Usa "Nueva Solicitud", elige el tipo (venta o evento), el vehículo (uno por solicitud: si marcas otro, reemplaza al anterior; puedes buscarlo por chasis o patente; solo aparecen los que tienen sucursal de origen, los que están en tránsito o en container no se pueden pedir) y la fecha límite de entrega propuesta. No puede ser anterior a hoy ni al tiempo de traslado entre la zona del vehículo y la del destino, en días hábiles: 2 dentro de una misma zona, 5 entre Santiago y Centro o Sur, 7 entre Centro y Sur, y 10 entre Norte y cualquier otra zona. Bajo la fecha se indica la mínima y la ruta que la fija. Los vehículos que ya están en otra solicitud o en un traslado interno aparecen como "Ocupado": al tocarlos se muestra en cuál están, su VIN y modelo, y el correo de los administradores por si lo necesitas con urgencia. Si la crea un ejecutivo, en una venta el destino es su sucursal y queda pendiente de aprobación. Si la crea un jefe de local, queda aprobada.',
   },
   {
     vista: 'solicitudes',
@@ -171,6 +171,13 @@ export const PREGUNTAS_FAQ: readonly PreguntaFaq[] = [
     pregunta: '¿Qué muestra mi panel?',
     respuesta:
       'Cuatro cuadros: pendientes de aprobación, en curso (aprobadas, programadas o en camino), por entregar al cliente (ya recibidas en tu sucursal) y rechazadas o canceladas. "Ver todas" abre la lista filtrada. La lista parte en "Por entregar" y "Activas" no incluye las cerradas.',
+  },
+  {
+    vista: 'solicitudes',
+    roles: ['ejecutivo', 'jefe_local', 'administrador'],
+    pregunta: '¿Qué pasa con el vehículo de un evento?',
+    respuesta:
+      'Cuando se recibe, la solicitud dice "En el evento" y el vehículo sigue ocupado: nadie más lo puede pedir ni trasladar. Al volver, el jefe de local que pidió el evento, Logística o el administrador usa "Registrar regreso" en la lista de solicitudes e indica la sucursal. Ahí el vehículo queda disponible y la solicitud se cierra.',
   },
   {
     vista: 'solicitudes',
@@ -190,14 +197,14 @@ export const PREGUNTAS_FAQ: readonly PreguntaFaq[] = [
     vista: 'solicitudes',
     pregunta: '¿Puedo cancelar una solicitud?',
     respuesta:
-      'Antes del despacho sí, con un motivo de al menos 5 caracteres: el ejecutivo las suyas, el jefe de local las de sus sucursales, Logística las de sus zonas y el administrador cualquiera. Una solicitud en tránsito solo la puede cancelar Logística, indicando dónde queda el vehículo.',
+      'Antes de programar el traslado sí (si ya está programada, primero vuelve a la cola), con un motivo de al menos 5 caracteres: el ejecutivo las suyas, el jefe de local las de sus sucursales, Logística las de sus zonas y el administrador cualquiera. Una solicitud en tránsito solo la puede cancelar Logística, indicando dónde queda el vehículo.',
   },
   {
     vista: 'solicitudes',
     roles: ['administrador', 'jefe_local', 'logistica'],
-    pregunta: '¿Puedo cambiar los vehículos de una solicitud?',
+    pregunta: '¿Puedo cambiar el vehículo de una solicitud?',
     respuesta:
-      'Sí, desde el detalle, mientras no se haya despachado. La solicitud debe quedar con al menos un vehículo, y un vehículo no puede estar reservado en dos solicitudes activas.',
+      'Sí, desde el detalle, con "Cambiar por otro vehículo", antes de que el traslado esté programado (si ya lo está, Logística puede devolverla a la cola). Cada solicitud lleva un solo vehículo: para pedir otro más, crea otra solicitud. El nuevo debe estar libre, y la fecha límite debe alcanzar para traerlo desde su sucursal.',
   },
   {
     vista: 'solicitudes',
@@ -218,7 +225,7 @@ export const PREGUNTAS_FAQ: readonly PreguntaFaq[] = [
     roles: GESTION,
     pregunta: '¿Cómo apruebo una solicitud?',
     respuesta:
-      'Revisa la solicitud y usa "Aprobar". Debes aceptar o cambiar la fecha límite de entrega propuesta (no puede ser anterior a hoy ni al tiempo de traslado del vehículo más lejano; si la propuesta ya quedó corta, debes elegir otra). Al aprobarla, el ejecutivo y Logística de la zona reciben el aviso.',
+      'Revisa la solicitud y usa "Aprobar". Debes aceptar o cambiar la fecha límite de entrega propuesta (no puede ser anterior a hoy ni al tiempo de traslado del vehículo; si la propuesta ya quedó corta, debes elegir otra). Al aprobarla, el ejecutivo y Logística de la zona reciben el aviso.',
   },
   {
     vista: 'aprobaciones',
@@ -272,21 +279,28 @@ export const PREGUNTAS_FAQ: readonly PreguntaFaq[] = [
     roles: ['logistica'],
     pregunta: '¿Cómo reprogramo una fecha?',
     respuesta:
-      'En la vista semanal arrastra la solicitud a otro día, o usa "Reprogramar" en la tarjeta. Debes indicar un motivo y puedes cambiar el camión (patente) o el transportista. Solo Logística puede reprogramar, y el aviso llega como urgente al ejecutivo y a los jefes de origen y destino.',
+      'En la vista semanal arrastra la solicitud a otro día, o usa "Reprogramar" en la tarjeta. Conviene indicar un motivo y puedes cambiar el camión (patente) o el transportista. Para cambiar solo el transporte, deja la misma fecha: no cuenta como reprogramación. Solo Logística puede reprogramar, y el aviso llega como urgente al ejecutivo y a los jefes de origen y destino.',
+  },
+  {
+    vista: 'calendario',
+    roles: ['logistica'],
+    pregunta: '¿Qué solicitudes y traslados veo?',
+    respuesta:
+      'Las solicitudes que pide una sucursal de tus zonas y las que sacan el vehículo de una de ellas; los traslados internos que salen o llegan a tus zonas. Si una solicitud involucra dos zonas, la ven ambas, pero solo una la programa: quien se la asigna o la programa primero. Para tomar una asignada a otra persona, usa "Soltar" y luego "Asignarme".',
   },
   {
     vista: 'calendario',
     roles: OPERAN_TRASLADOS,
     pregunta: '¿Qué diferencia hay entre "Volver a la cola" y "Revertir despacho"?',
     respuesta:
-      '"Volver a la cola" se usa en una solicitud programada: quita la fecha y la Logística asignada, y la solicitud vuelve al final de la cola de su sucursal. "Revertir despacho" se usa en una solicitud en tránsito cuyo vehículo no salió: vuelve a Programada y conserva la fecha. Ambos piden confirmación.',
+      '"Volver a la cola" se usa en una solicitud programada: quita la fecha, el camión, el transportista y la Logística asignada, y la solicitud vuelve al final de la cola de su sucursal. "Revertir despacho" se usa en una solicitud en tránsito cuyo vehículo no salió: vuelve a Programada y conserva la fecha. Si solo te asignaste la solicitud y aún no tiene fecha, usa "Soltar" en la lista de solicitudes: vuelve al final de la cola. Todos piden confirmación.',
   },
   {
     vista: 'calendario',
     roles: OPERAN_TRASLADOS,
     pregunta: '¿Cómo marco que un vehículo salió?',
     respuesta:
-      'Usa "Despachar" en la tarjeta de la solicitud programada e ingresa el número de guía de cada vehículo (es obligatorio; si una guía ampara varios autos, usa "Usar para todos"). Pasa a En tránsito y el jefe de destino recibe el aviso para recibirlo. La guía queda en el detalle, en Recepciones y en los Excel.',
+      'Usa "Despachar" en la tarjeta de la solicitud programada e ingresa el número de guía del vehículo (es obligatorio). Pasa a En tránsito y el jefe de destino recibe el aviso para recibirlo. La guía queda en el detalle, en Recepciones y en los Excel.',
   },
   {
     vista: 'calendario',
@@ -316,7 +330,7 @@ export const PREGUNTAS_FAQ: readonly PreguntaFaq[] = [
     roles: OPERAN_TRASLADOS,
     pregunta: '¿Qué vehículos puedo trasladar?',
     respuesta:
-      'Solo vehículos disponibles que estén en la sucursal de origen: no se pueden trasladar los reservados en una solicitud activa, los entregados al cliente ni los que no tienen sucursal. Al elegir el origen aparecen abajo sus vehículos; puedes buscarlos por chasis o patente. Al crear el traslado debes elegir el camión (búscalo por patente, nombre de la empresa o RUT) y el transportista.',
+      'Solo vehículos disponibles que estén en la sucursal de origen: no se pueden trasladar los reservados en una solicitud activa, los que ya tienen un traslado pendiente o en tránsito, los entregados al cliente ni los que no tienen sucursal. Al elegir el origen aparecen abajo sus vehículos; puedes buscarlos por chasis o patente. Al crear el traslado debes elegir el camión (búscalo por patente, nombre de la empresa o RUT) y el transportista.',
   },
   {
     vista: 'traslados',
@@ -337,7 +351,7 @@ export const PREGUNTAS_FAQ: readonly PreguntaFaq[] = [
     roles: OPERAN_TRASLADOS,
     pregunta: '¿Puedo cancelar un traslado interno?',
     respuesta:
-      'Solo cuando está en tránsito, y solo Logística (la asignada o la de la zona): con un motivo e indicando dónde queda el vehículo. Se avisa a todos los involucrados.',
+      'Sí, con un motivo. Si está pendiente, lo cancela Logística (la asignada o la de la zona) o el administrador: el vehículo sigue en su sucursal y queda disponible. Si está en tránsito, solo Logística, indicando dónde queda el vehículo. Se avisa a todos los involucrados.',
   },
 
   // ---------- Movimientos ----------

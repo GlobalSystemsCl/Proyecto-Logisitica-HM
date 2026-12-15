@@ -29,6 +29,21 @@ describe('fechas', () => {
     });
   });
 
+  describe('hoyISO en hora de Chile', () => {
+    it('should_keep_chile_day_when_utc_is_already_tomorrow', () => {
+      // Verano (UTC-3): 21:30 en Chile. Invierno (UTC-4): 20:30.
+      expect(hoyISO(new Date('2026-12-16T00:30:00Z'))).toBe('2026-12-15');
+      expect(hoyISO(new Date('2026-07-16T00:30:00Z'))).toBe('2026-07-15');
+      expect(hoyISO(new Date('2026-12-16T03:00:00Z'))).toBe('2026-12-16');
+    });
+
+    it('should_accept_today_at_night_when_comparing_dates', () => {
+      vi.setSystemTime(new Date('2026-12-16T01:00:00Z'));
+      expect(esFechaAnteriorAHoy('2026-12-15')).toBe(false);
+      expect(esFechaAnteriorAHoy('2026-12-14')).toBe(true);
+    });
+  });
+
   describe('esFechaAnteriorAHoy', () => {
     it('should_return_true_when_date_is_before_today', () => {
       expect(esFechaAnteriorAHoy('2026-01-14')).toBe(true);

@@ -1,6 +1,6 @@
 import { createAdminClient } from '@/lib/supabase/admin';
 import { OrganizacionService } from '@/services/organizacion.service';
-import { BUCKET_DOCUMENTOS, ESTADOS_BLOQUEAN_VEHICULO, SolicitudesService } from '@/services/solicitudes.service';
+import { BUCKET_DOCUMENTOS, ESTADOS_ACTIVOS_TRASLADO, ESTADOS_BLOQUEAN_VEHICULO, SolicitudesService } from '@/services/solicitudes.service';
 import { admiteVistaPrevia, TAMANO_MAXIMO_DOCUMENTO, validarContenidoArchivo } from '@/lib/archivos';
 import type {
   CreateTrasladoInput,
@@ -55,6 +55,10 @@ const TRASLADO_SELECT = `id, numero, origen_id, destino_id, logistica_id, estado
     id, disponibilidad, vehiculo_id, numero_guia,
     vehiculo:vehiculo_id(id, chasis, patente, marca, modelo, anio, color, ubicacion)
   )`;
+
+/** Respuesta cuando otro usuario cambió el traslado entre la lectura y la escritura. */
+export const MENSAJE_CONFLICTO_TRASLADO =
+  'El traslado cambió de estado mientras realizabas la acción. Recarga la página e inténtalo de nuevo.';
 
 /** Vehículo de la búsqueda para traslados, antes de marcar `en_traslado_activo`. */
 interface FilaVehiculoTraslado {
@@ -212,11 +216,9 @@ export class TrasladoService {
         .from('traslado_interno_vehiculo')
         .select('vehiculo_id, traslado:traslado_interno!inner(estado)')
         .in('vehiculo_id', vehiculosIds)
-        .in('traslado.estado', ['pendiente', 'en_transito']);
+        .in('traslado.estado', [...ESTADOS_ACTIVOS_TRASLADO]);
 
-      if (trasError) {
-        console.error('Error al verificar traslados activos:', trasError);
-      }
+      if (trasError) return { success: false, error: mensajeErrorUsuario(trasError, 'No se pudo verificar si el vehículo ya tiene un traslado.') };
       const yaEnTraslado = new Set(
         ((enTraslado || []) as unknown as Array<{ vehiculo_id: string }>).map((t) => t.vehiculo_id)
       );
@@ -382,8 +384,14 @@ export class TrasladoService {
       }
       if (actual.logistica_id !== logisticaId) {
         const { data: user } = await admin.from('usuario').select('rol').eq('id', logisticaId).maybeSingle();
-        if (!user || user.rol !== 'administrador') {
-          return { success: false, error: 'Solo la Logística asignada al traslado o el Administrador pueden despacharlo.' };
+        const permitido =
+          user?.rol === 'administrador' ||
+          (user?.rol === 'logistica' && (await TrasladoService.tieneZonaDelTraslado(logisticaId, actual)));
+        if (!permitido) {
+          return {
+            success: false,
+            error: 'Solo la Logística asignada al traslado, la de la zona o el Administrador pueden despacharlo.',
+          };
         }
       }
 
@@ -398,12 +406,15 @@ export class TrasladoService {
       if (guiaError) return { success: false, error: mensajeErrorUsuario(guiaError, 'No se pudo guardar el número de guía.') };
 
       const ahora = new Date().toISOString();
-      const { error } = await admin
+      const { data, error } = await admin
         .from('traslado_interno')
         .update({ estado: 'en_transito', fecha_despacho: ahora })
-        .eq('id', trasladoId);
+        .eq('id', trasladoId)
+        .eq('estado', 'pendiente')
+        .select('id');
 
       if (error) return { success: false, error: mensajeErrorUsuario(error, 'No se pudo completar la operación.') };
+      if (Array.isArray(data) && data.length === 0) return { success: false, error: MENSAJE_CONFLICTO_TRASLADO };
 
       await SolicitudesService.registrarAuditoria(
         logisticaId,
@@ -465,7 +476,7 @@ export class TrasladoService {
       }
 
       const ahora = new Date().toISOString();
-      const { error } = await admin
+      const { data, error } = await admin
         .from('traslado_interno')
         .update({
           estado: 'recepcionado',
@@ -473,9 +484,12 @@ export class TrasladoService {
           recepcion_con_novedades: recepcion?.conNovedades ?? false,
           observacion_recepcion: recepcion?.observacion?.trim() || null,
         })
-        .eq('id', trasladoId);
+        .eq('id', trasladoId)
+        .eq('estado', 'en_transito')
+        .select('id');
 
       if (error) return { success: false, error: mensajeErrorUsuario(error, 'No se pudo completar la operación.') };
+      if (Array.isArray(data) && data.length === 0) return { success: false, error: MENSAJE_CONFLICTO_TRASLADO };
 
       await SolicitudesService.registrarAuditoria(
         jefeLocalId,
@@ -499,9 +513,10 @@ export class TrasladoService {
   }
 
   /**
-   * R8: Logística cancela un traslado interno en tránsito. Puede hacerlo el
-   * encargado del traslado o un usuario de Logística con la zona del origen o
-   * del destino. La función SQL `fn_cancelar_traslado_interno` lo hace en una
+   * R8: cancela un traslado interno. En tránsito, solo Logística: el encargado
+   * del traslado o un usuario con la zona del origen o del destino. Pendiente
+   * (aún no sale), también el administrador, que puede haberlo creado; el
+   * vehículo conserva su ubicación. La función SQL `fn_cancelar_traslado_interno` lo hace en una
    * transacción: estado `cancelado`, reserva liberada, vehículo en la
    * ubicación indicada (`null` = sin ubicación) y slots del destino descontados.
    */
@@ -509,39 +524,37 @@ export class TrasladoService {
     trasladoId: string,
     logisticaId: string,
     motivo: string,
-    ubicacionId: number | null
-  ): Promise<{ success: boolean; error?: string }> {
+    ubicacionId: number | null,
+    esAdministrador = false
+  ): Promise<{ success: boolean; estadoAnterior?: 'pendiente' | 'en_transito'; error?: string }> {
     try {
       const errorMotivo = validarMotivoCancelacion(motivo);
       if (errorMotivo) return { success: false, error: errorMotivo };
 
       const actual = await TrasladoService.getTrasladoById(trasladoId);
       if (!actual) return { success: false, error: 'Traslado no encontrado.' };
-      if (actual.estado !== 'en_transito') {
-        return { success: false, error: 'Solo los traslados en tránsito pueden cancelarse.' };
+      const estadoAnterior = actual.estado;
+      if (estadoAnterior !== 'pendiente' && estadoAnterior !== 'en_transito') {
+        return { success: false, error: 'Solo los traslados pendientes o en tránsito pueden cancelarse.' };
+      }
+      if (esAdministrador && estadoAnterior === 'en_transito') {
+        return { success: false, error: 'Solo Logística puede cancelar un traslado en tránsito.' };
       }
 
-      if (actual.logistica_id !== logisticaId) {
-        const [zonas, origen, destino] = await Promise.all([
-          OrganizacionService.getUserZones(logisticaId),
-          OrganizacionService.getBranch(actual.origen_id),
-          OrganizacionService.getBranch(actual.destino_id),
-        ]);
-        const misZonas = new Set(zonas.map((z) => z.id));
-        const enMiZona =
-          (origen?.zona_id != null && misZonas.has(origen.zona_id)) ||
-          (destino?.zona_id != null && misZonas.has(destino.zona_id));
-        if (!enMiZona) {
+      if (!esAdministrador && actual.logistica_id !== logisticaId) {
+        if (!(await TrasladoService.tieneZonaDelTraslado(logisticaId, actual))) {
           return { success: false, error: 'Solo la Logística asignada al traslado o Logística de la zona pueden cancelar este traslado.' };
         }
       }
 
+      // Pendiente: el vehículo no se ha movido, sigue en el origen.
+      const ubicacion = estadoAnterior === 'pendiente' ? actual.origen_id : ubicacionId;
       const admin = createAdminClient();
       const { error } = await admin.rpc('fn_cancelar_traslado_interno', {
         p_traslado_id: trasladoId,
         p_usuario_id: logisticaId,
         p_motivo: motivo.trim(),
-        p_ubicacion: ubicacionId,
+        p_ubicacion: ubicacion,
       });
       if (error) return { success: false, error: mensajeErrorUsuario(error, 'No se pudo cancelar el traslado.') };
 
@@ -549,18 +562,27 @@ export class TrasladoService {
         logisticaId,
         'traslado_interno',
         trasladoId,
-        'cancelacion_transito',
-        { estado: 'en_transito' },
-        { estado: 'cancelado', motivo: motivo.trim(), ubicacion: ubicacionId }
+        estadoAnterior === 'pendiente' ? 'cancelacion' : 'cancelacion_transito',
+        { estado: estadoAnterior },
+        { estado: 'cancelado', motivo: motivo.trim(), ubicacion }
       );
 
-      return { success: true };
+      return { success: true, estadoAnterior };
     } catch (err: unknown) {
       return { success: false, error: mensajeErrorUsuario(err, 'Error inesperado al cancelar el traslado') };
     }
   }
 
-  /** Traslados de los que Logística es encargado (admin: todos). */
+  /** El usuario tiene la zona del origen o del destino del traslado. */
+  static async tieneZonaDelTraslado(
+    usuarioId: string,
+    traslado: { origen_id: number; destino_id: number }
+  ): Promise<boolean> {
+    const alcance = await OrganizacionService.getSucursalIdsDeZonasUsuario(usuarioId);
+    return alcance.includes(traslado.origen_id) || alcance.includes(traslado.destino_id);
+  }
+
+  /** Traslados de Logística: los asignados y los que salen o llegan a sus zonas (admin: todos). */
   static async getTrasladosByLogistica(logisticaId: string): Promise<TrasladoInterno[]> {
     try {
       const admin = createAdminClient();
@@ -568,7 +590,13 @@ export class TrasladoService {
       const verTodos = user?.rol === 'administrador';
 
       let query = admin.from('traslado_interno').select(TRASLADO_SELECT);
-      if (!verTodos) query = query.eq('logistica_id', logisticaId);
+      if (!verTodos) {
+        const ids = await OrganizacionService.getSucursalIdsDeZonasUsuario(logisticaId);
+        query =
+          ids.length > 0
+            ? query.or(`logistica_id.eq.${logisticaId},origen_id.in.(${ids.join(',')}),destino_id.in.(${ids.join(',')})`)
+            : query.eq('logistica_id', logisticaId);
+      }
 
       const { data, error } = await query.order('created_at', { ascending: false });
       if (error) {
@@ -733,7 +761,7 @@ export class TrasladoService {
           .from('traslado_interno_vehiculo')
           .select('vehiculo_id, traslado:traslado_interno!inner(estado)')
           .in('vehiculo_id', ids)
-          .in('traslado.estado', ['pendiente', 'en_transito']);
+          .in('traslado.estado', [...ESTADOS_ACTIVOS_TRASLADO]);
 
         for (const t of (enTraslado || []) as unknown as Array<{ vehiculo_id: string }>) {
           ocupados.add(t.vehiculo_id);

@@ -76,7 +76,7 @@ export const DASHBOARD_CARDS: DashboardCard[] = [
       'Módulo principal del flujo: aquí nacen y se siguen los traslados de vehículos entre sucursales.',
     acciones: [
       'Crear una solicitud de traslado o de evento',
-      'Reservar y liberar los vehículos de la solicitud',
+      'Cambiar el vehículo de la solicitud antes de programarla',
       'Recibir y registrar la entrega al cliente final',
       'Ver el detalle, la trazabilidad y los documentos',
     ],

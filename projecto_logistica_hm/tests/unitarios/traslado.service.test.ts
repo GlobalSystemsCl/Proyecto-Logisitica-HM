@@ -8,7 +8,7 @@ vi.mock('@/lib/supabase/admin', () => ({
   createAdminClient: () => admin,
 }));
 
-const { TrasladoService } = await import('@/services/traslado.service');
+const { MENSAJE_CONFLICTO_TRASLADO, TrasladoService } = await import('@/services/traslado.service');
 
 function filaVehiculo(overrides: Record<string, unknown> = {}) {
   return {
@@ -262,6 +262,17 @@ describe('TrasladoService', () => {
       expect(admin.callsTo('traslado_interno')).toContainEqual(['update', expect.objectContaining({ estado: 'en_transito' })]);
     });
 
+    it('should_let_zone_logistica_dispatch_and_reject_others', async () => {
+      admin.results.traslado_interno = [fila(filaTraslado()), fila(null), fila(filaTraslado())];
+      admin.results.usuario = [fila({ rol: 'logistica' }), fila({ rol: 'logistica' })];
+      vi.spyOn(SolicitudesService, 'registrarAuditoria').mockResolvedValue(undefined);
+      const zona = vi.spyOn(TrasladoService, 'tieneZonaDelTraslado').mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+
+      expect(await TrasladoService.despacharTraslado('t-1', 'log-9', 'GD 1')).toEqual({ success: true });
+      expect((await TrasladoService.despacharTraslado('t-1', 'log-9', 'GD 1')).error).toContain('la de la zona');
+      zona.mockRestore();
+    });
+
     it('should_reject_without_guide_and_keep_transfer_pending', async () => {
       admin.results.traslado_interno = [fila(filaTraslado())];
 
@@ -414,7 +425,7 @@ describe('TrasladoService', () => {
 
       const res = await TrasladoService.cancelarTraslado('t-1', 'log-1', 'Camión en panne', 1);
 
-      expect(res).toEqual({ success: true });
+      expect(res).toEqual({ success: true, estadoAnterior: 'en_transito' });
       expect(admin.rpc).toHaveBeenCalledWith('fn_cancelar_traslado_interno', {
         p_traslado_id: 't-1',
         p_usuario_id: 'log-1',
@@ -434,12 +445,12 @@ describe('TrasladoService', () => {
     it('should_allow_logistica_of_the_zone_and_accept_vehicle_without_location', async () => {
       admin.results.traslado_interno = [fila(filaTraslado({ estado: 'en_transito', logistica_id: 'otro' }))];
       admin.results.usuario_zona = [fila([{ zona_id: 7, zona: { id: 7, nombre: 'Norte' } }])];
-      admin.results.sucursal = [fila({ id: 1, nombre: 'N', zona_id: 7 }), fila({ id: 2, nombre: 'S', zona_id: 8 })];
+      admin.results.sucursal = [fila([{ id: 1 }])];
       vi.spyOn(SolicitudesService, 'registrarAuditoria').mockResolvedValue(undefined);
 
       const res = await TrasladoService.cancelarTraslado('t-1', 'log-1', 'Accidente en ruta', null);
 
-      expect(res).toEqual({ success: true });
+      expect(res).toEqual({ success: true, estadoAnterior: 'en_transito' });
       expect(admin.rpc).toHaveBeenCalledWith(
         'fn_cancelar_traslado_interno',
         expect.objectContaining({ p_ubicacion: null })
@@ -449,7 +460,7 @@ describe('TrasladoService', () => {
     it('should_reject_logistica_outside_the_zone', async () => {
       admin.results.traslado_interno = [fila(filaTraslado({ estado: 'en_transito', logistica_id: 'otro' }))];
       admin.results.usuario_zona = [fila([{ zona_id: 9, zona: { id: 9, nombre: 'Sur' } }])];
-      admin.results.sucursal = [fila({ id: 1, nombre: 'N', zona_id: 7 }), fila({ id: 2, nombre: 'S', zona_id: 8 })];
+      admin.results.sucursal = [fila([{ id: 5 }])];
 
       const res = await TrasladoService.cancelarTraslado('t-1', 'log-1', 'Accidente en ruta', null);
 
@@ -457,10 +468,37 @@ describe('TrasladoService', () => {
       expect(admin.rpc).not.toHaveBeenCalled();
     });
 
-    it('should_reject_when_traslado_is_not_in_transit', async () => {
-      admin.results.traslado_interno = [fila(filaTraslado({ estado: 'pendiente' }))];
+    it('should_reject_when_traslado_is_already_closed', async () => {
+      admin.results.traslado_interno = [fila(filaTraslado({ estado: 'recepcionado' }))];
       const res = await TrasladoService.cancelarTraslado('t-1', 'log-1', 'Motivo válido', 1);
-      expect(res).toEqual({ success: false, error: 'Solo los traslados en tránsito pueden cancelarse.' });
+      expect(res).toEqual({ success: false, error: 'Solo los traslados pendientes o en tránsito pueden cancelarse.' });
+    });
+
+    it('should_cancel_pending_traslado_as_admin_keeping_vehicle_at_origin', async () => {
+      admin.results.traslado_interno = [fila(filaTraslado({ estado: 'pendiente', logistica_id: 'otro' }))];
+      const auditoria = vi.spyOn(SolicitudesService, 'registrarAuditoria').mockResolvedValue(undefined);
+
+      const res = await TrasladoService.cancelarTraslado('t-1', 'adm-1', 'Creado por error', null, true);
+
+      expect(res).toEqual({ success: true, estadoAnterior: 'pendiente' });
+      expect(admin.rpc).toHaveBeenCalledWith('fn_cancelar_traslado_interno', expect.objectContaining({ p_ubicacion: 1 }));
+      expect(auditoria.mock.calls[0][3]).toBe('cancelacion');
+    });
+
+    it('should_reject_admin_when_traslado_is_in_transit', async () => {
+      admin.results.traslado_interno = [fila(filaTraslado({ estado: 'en_transito' }))];
+      const res = await TrasladoService.cancelarTraslado('t-1', 'adm-1', 'Motivo válido', null, true);
+      expect(res).toEqual({ success: false, error: 'Solo Logística puede cancelar un traslado en tránsito.' });
+      expect(admin.rpc).not.toHaveBeenCalled();
+    });
+
+    it('should_report_conflict_when_receiving_a_traslado_changed_by_another_user', async () => {
+      admin.results.traslado_interno = [fila(filaTraslado({ estado: 'en_transito' })), fila([])];
+      admin.results.usuario = [fila({ rol: 'administrador' })];
+      const auditoria = vi.spyOn(SolicitudesService, 'registrarAuditoria').mockResolvedValue(undefined);
+      const res = await TrasladoService.recibirTraslado('t-1', 'adm-1', { conNovedades: false });
+      expect(res).toEqual({ success: false, error: MENSAJE_CONFLICTO_TRASLADO });
+      expect(auditoria).not.toHaveBeenCalled();
     });
 
     it('should_reject_short_reason_without_querying', async () => {

@@ -44,6 +44,7 @@ import {
   ETIQUETA_FECHA_LIMITE,
   ETIQUETA_TIPO_SOLICITUD,
   textoConfirmacionDeshacer,
+  etiquetaEstadoEvento,
   type AccionDeshacerTraslado,
 } from '@/lib/textos';
 import {
@@ -57,6 +58,7 @@ import {
   indicadoresCalendario,
   tituloPeriodo,
   type FiltrosCalendario,
+  diasDeTraslado,
   type VistaCalendario,
 } from '@/lib/calendario';
 import { urlSinParametro } from '@/lib/enlaceNotificacion';
@@ -102,11 +104,19 @@ const ESTADO_TARJETA: Record<string, { texto: string; clase: string }> = {
   calendarizada: { texto: 'Programada', clase: 'bg-blue-100 text-blue-800' },
   en_transito: { texto: 'En tránsito', clase: 'bg-orange-100 text-orange-800' },
   entregada: { texto: 'Recepcionada', clase: 'bg-green-100 text-green-800' },
+  finalizada: { texto: 'Entregada al cliente', clase: 'bg-neutral-900 text-white' },
 };
+
+/** Etiqueta del estado; en un evento, "En el evento" y "Regresó del evento". */
+function estadoTarjeta(s: SolicitudLista) {
+  const base = ESTADO_TARJETA[s.estado];
+  const deEvento = etiquetaEstadoEvento(s.tipo_solicitud, s.estado);
+  return base && deEvento ? { ...base, texto: deEvento } : base;
+}
 
 const CHIP_PLAZO = {
   atrasada: { texto: 'Atrasada', clase: 'bg-red-50 text-red-700 border-red-200' },
-  fuera_de_plazo: { texto: 'Después de la fecha límite', clase: 'bg-amber-50 text-amber-800 border-amber-200' },
+  fuera_de_plazo: { texto: 'Llega después de la fecha límite', clase: 'bg-amber-50 text-amber-800 border-amber-200' },
   a_tiempo: null,
 } as const;
 
@@ -347,7 +357,7 @@ export default function CalendarizacionesClient({
   }
 
   function tarjetaCompleta(s: SolicitudLista) {
-    const estado = ESTADO_TARJETA[s.estado];
+    const estado = estadoTarjeta(s);
     return (
       <div key={s.id} className="p-4 space-y-2">
         <div className="flex items-center gap-2 flex-wrap">
@@ -380,7 +390,7 @@ export default function CalendarizacionesClient({
   }
 
   function tarjetaCompacta(s: SolicitudLista) {
-    const estado = ESTADO_TARJETA[s.estado];
+    const estado = estadoTarjeta(s);
     const arrastrable = puedeCalendarizar && s.estado === 'calendarizada';
     return (
       <div
@@ -419,7 +429,7 @@ export default function CalendarizacionesClient({
     { clave: 'trans', titulo: 'En tránsito', valor: indicadores.enTransito, clase: 'bg-neutral-900 border-neutral-900 text-white', aplicar: () => setFiltros({ ...filtros, estado: filtros.estado === 'en_transito' ? '' : 'en_transito' }), activo: filtros.estado === 'en_transito' },
     { clave: 'rec', titulo: 'Recepcionados', valor: indicadores.recepcionados, clase: 'bg-white border-neutral-200 text-neutral-900', aplicar: () => setFiltros({ ...filtros, estado: filtros.estado === 'entregada' ? '' : 'entregada' }), activo: filtros.estado === 'entregada' },
     { clave: 'atr', titulo: 'Atrasados', valor: indicadores.atrasados, clase: 'bg-red-50 border-red-200 text-red-900', aplicar: () => setFiltros({ ...filtros, plazo: filtros.plazo === 'atrasada' ? '' : 'atrasada' }), activo: filtros.plazo === 'atrasada' },
-    { clave: 'fuera', titulo: 'Después de la fecha límite', valor: indicadores.fueraDePlazo, clase: 'bg-amber-50 border-amber-200 text-amber-900', aplicar: () => setFiltros({ ...filtros, plazo: filtros.plazo === 'fuera_de_plazo' ? '' : 'fuera_de_plazo' }), activo: filtros.plazo === 'fuera_de_plazo' },
+    { clave: 'fuera', titulo: 'Llegan después de la fecha límite', valor: indicadores.fueraDePlazo, clase: 'bg-amber-50 border-amber-200 text-amber-900', aplicar: () => setFiltros({ ...filtros, plazo: filtros.plazo === 'fuera_de_plazo' ? '' : 'fuera_de_plazo' }), activo: filtros.plazo === 'fuera_de_plazo' },
     { clave: 'repro', titulo: 'Reprogramados', valor: indicadores.reprogramados, clase: 'bg-purple-50 border-purple-200 text-purple-900', aplicar: () => setFiltros({ ...filtros, soloReprogramadas: !filtros.soloReprogramadas }), activo: filtros.soloReprogramadas },
     { clave: 'sin', titulo: 'Sin programar', valor: indicadores.sinProgramar, clase: 'bg-white border-neutral-200 text-neutral-900' },
   ];
@@ -488,8 +498,8 @@ export default function CalendarizacionesClient({
             <option value="">Destino: todos</option>
             {sucursales.map((s) => <option key={s.id} value={String(s.id)}>{s.nombre ?? `Sucursal ${s.id}`}</option>)}
           </select>
-          <select value={filtros.zona} onChange={(e) => setFiltros({ ...filtros, zona: e.target.value })} className={selectCls} aria-label="Zona">
-            <option value="">Zona: todas</option>
+          <select value={filtros.zona} onChange={(e) => setFiltros({ ...filtros, zona: e.target.value })} className={selectCls} aria-label="Zona de origen">
+            <option value="">Zona de origen: todas</option>
             {zonas.map((z) => <option key={z.id} value={String(z.id)}>{z.nombre ?? `Zona ${z.id}`}</option>)}
           </select>
           <select value={filtros.estado} onChange={(e) => setFiltros({ ...filtros, estado: e.target.value as FiltrosCalendario['estado'] })} className={selectCls} aria-label="Estado">
@@ -789,6 +799,8 @@ export default function CalendarizacionesClient({
           subtitulo={ruta(reprogramar.sol)}
           fechaActual={reprogramar.sol.fecha_tentativa_despacho}
           fechaPropuesta={reprogramar.fecha}
+          fechaLimite={reprogramar.sol.fecha_limite}
+          diasTraslado={diasDeTraslado(reprogramar.sol)}
           empresas={listaEmpresas}
           transporteActual={
             reprogramar.sol.patente_camion
@@ -812,7 +824,7 @@ export default function CalendarizacionesClient({
           titulo="Cancelar traslado en tránsito"
           subtitulo={ruta(cancelarTarget)}
           sucursales={sucursales.map((s) => ({ id: Number(s.id), nombre: s.nombre }))}
-          ubicacionInicial={cancelarTarget.sucursal}
+          ubicacionInicial={cancelarTarget.vehiculos[0]?.sucursal_origen ?? cancelarTarget.sucursal}
           onCerrar={() => setCancelarTarget(null)}
           onConfirmar={async (motivo, ubicacion) => {
             const result = await cancelarEnTransitoAction(cancelarTarget.id, motivo, ubicacion);
@@ -831,6 +843,7 @@ export default function CalendarizacionesClient({
             fecha={programar.fecha}
             elegirFecha={programar.elegirFecha}
             fechaLimite={sol?.fecha_limite ?? null}
+            diasTraslado={sol ? diasDeTraslado(sol) : null}
             empresas={listaEmpresas}
             onEmpresasCambiadas={setListaEmpresas}
             onCerrar={() => setProgramar(null)}

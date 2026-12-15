@@ -92,6 +92,8 @@ export interface VehiculoAsociado {
   /** QA #38: sucursal desde la que sale el vehículo (nula si no se conoce). */
   sucursal_origen?: number | null;
   sucursal_origen_nombre?: string | null;
+  /** Zona de la sucursal de la que sale. */
+  sucursal_origen_zona_id?: number | null;
   patente: string | null;
   chasis: string;
   marca: string;

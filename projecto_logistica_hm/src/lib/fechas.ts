@@ -1,11 +1,21 @@
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 
-export function hoyISO(): string {
-  const d = new Date();
-  const anio = d.getFullYear();
-  const mes = String(d.getMonth() + 1).padStart(2, '0');
-  const dia = String(d.getDate()).padStart(2, '0');
-  return `${anio}-${mes}-${dia}`;
+/** Zona horaria en que se muestran las fechas con hora (registros del sistema). */
+export const ZONA_HORARIA = 'America/Santiago';
+
+/**
+ * Día de hoy (`YYYY-MM-DD`) en la hora de Chile, sin importar la zona horaria
+ * del equipo: el servidor corre en UTC y de noche ya está en el día siguiente.
+ */
+export function hoyISO(ahora: Date = new Date()): string {
+  const partes = new Intl.DateTimeFormat('en-CA', {
+    timeZone: ZONA_HORARIA,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(ahora);
+  const valor = (tipo: string) => partes.find((p) => p.type === tipo)?.value ?? '';
+  return `${valor('year')}-${valor('month')}-${valor('day')}`;
 }
 
 export function esFechaAnteriorAHoy(fecha: string | null | undefined): boolean {
@@ -14,9 +24,6 @@ export function esFechaAnteriorAHoy(fecha: string | null | undefined): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return false;
   return iso < hoyISO();
 }
-
-/** Zona horaria en que se muestran las fechas con hora (registros del sistema). */
-export const ZONA_HORARIA = 'America/Santiago';
 
 /**
  * Día, mes y año a mostrar. Hay dos tipos de valores:

@@ -7,6 +7,7 @@ const getSolicitudById = vi.fn();
 const getSolicitudIdDeDocumento = vi.fn();
 const getSolicitudIdDeReserva = vi.fn();
 const getBranch = vi.fn();
+const getSucursalesOrigen = vi.fn<(id: string) => Promise<number[]>>(async () => []);
 
 vi.mock('@/services/auth.service', () => ({
   AuthService: { getCurrentUserProfile: () => getCurrentUserProfile() },
@@ -16,6 +17,7 @@ vi.mock('@/services/solicitudes.service', () => ({
     getSolicitudById: (id: string) => getSolicitudById(id),
     getSolicitudIdDeDocumento: (id: string) => getSolicitudIdDeDocumento(id),
     getSolicitudIdDeReserva: (id: string) => getSolicitudIdDeReserva(id),
+    getSucursalesOrigen: (id: string) => getSucursalesOrigen(id),
   },
 }));
 vi.mock('@/services/organizacion.service', () => ({
@@ -132,39 +134,39 @@ describe('sucursalesDelPerfil', () => {
 
 describe('puedeAccederSolicitud', () => {
   it('should_allow_admin_always', () => {
-    expect(puedeAccederSolicitud(perfil({ rol: 'administrador' }), solicitud(), null)).toBe(true);
+    expect(puedeAccederSolicitud(perfil({ rol: 'administrador' }), solicitud(), [])).toBe(true);
   });
 
   it('should_deny_unknown_role_when_user_is_not_a_participant', () => {
     // "operaciones" ya no existe (2026-11-17); un rol desconocido no ve nada.
-    expect(puedeAccederSolicitud(perfil({ rol: 'operaciones' as never, id: 'e-1' }), solicitud(), null)).toBe(false);
+    expect(puedeAccederSolicitud(perfil({ rol: 'operaciones' as never, id: 'e-1' }), solicitud(), [])).toBe(false);
   });
 
   it('should_allow_ejecutivo_only_on_own_solicitud', () => {
-    expect(puedeAccederSolicitud(perfil({ id: 'e-1' }), solicitud(), null)).toBe(true);
-    expect(puedeAccederSolicitud(perfil({ id: 'e-2' }), solicitud(), null)).toBe(false);
+    expect(puedeAccederSolicitud(perfil({ id: 'e-1' }), solicitud(), [])).toBe(true);
+    expect(puedeAccederSolicitud(perfil({ id: 'e-2' }), solicitud(), [])).toBe(false);
   });
 
   it('should_allow_jefe_local_on_origin_or_destination_branch', () => {
     const jl = perfil({ rol: 'jefe_local', id: 'jl-1', sucursal_id: 9, sucursales: [{ id: 2, nombre: 'B' }] });
-    expect(puedeAccederSolicitud(jl, solicitud({ sucursal: 2, sucursal_destino: 5 }), null)).toBe(true);
-    expect(puedeAccederSolicitud(jl, solicitud({ sucursal: 5, sucursal_destino: 2 }), null)).toBe(true);
-    expect(puedeAccederSolicitud(jl, solicitud({ sucursal: 5, sucursal_destino: 6 }), null)).toBe(false);
-    expect(puedeAccederSolicitud(jl, solicitud({ sucursal: 5, sucursal_destino: null }), null)).toBe(false);
+    expect(puedeAccederSolicitud(jl, solicitud({ sucursal: 2, sucursal_destino: 5 }), [])).toBe(true);
+    expect(puedeAccederSolicitud(jl, solicitud({ sucursal: 5, sucursal_destino: 2 }), [])).toBe(true);
+    expect(puedeAccederSolicitud(jl, solicitud({ sucursal: 5, sucursal_destino: 6 }), [])).toBe(false);
+    expect(puedeAccederSolicitud(jl, solicitud({ sucursal: 5, sucursal_destino: null }), [])).toBe(false);
   });
 
   it('should_allow_logistica_when_origin_zone_is_assigned', () => {
     const log = perfil({ rol: 'logistica', id: 'l-1', sucursal_id: null, zonas: [{ id: 7, nombre: 'N' }] });
-    expect(puedeAccederSolicitud(log, solicitud(), 7)).toBe(true);
-    expect(puedeAccederSolicitud(log, solicitud(), 8)).toBe(false);
-    expect(puedeAccederSolicitud(log, solicitud(), null)).toBe(false);
+    expect(puedeAccederSolicitud(log, solicitud(), [3, 7])).toBe(true);
+    expect(puedeAccederSolicitud(log, solicitud(), [8, null])).toBe(false);
+    expect(puedeAccederSolicitud(log, solicitud(), [])).toBe(false);
   });
 
   it('should_allow_assigned_participants_outside_their_scope', () => {
     const log = perfil({ rol: 'logistica', id: 'l-1', zonas: [] });
-    expect(puedeAccederSolicitud(log, solicitud({ logistica_id: 'l-1' }), null)).toBe(true);
+    expect(puedeAccederSolicitud(log, solicitud({ logistica_id: 'l-1' }), [])).toBe(true);
     const jl = perfil({ rol: 'jefe_local', id: 'jl-1', sucursal_id: null });
-    expect(puedeAccederSolicitud(jl, solicitud({ jefe_local_id: 'jl-1' }), null)).toBe(true);
+    expect(puedeAccederSolicitud(jl, solicitud({ jefe_local_id: 'jl-1' }), [])).toBe(true);
   });
 });
 
@@ -196,6 +198,15 @@ describe('requireSolicitudAccess', () => {
 
     await expect(requireSolicitudAccess(log, 's-1')).resolves.toBeTruthy();
     expect(getBranch).toHaveBeenCalledWith(3);
+  });
+
+  it('should_allow_logistica_when_vehicle_leaves_from_its_zone', async () => {
+    getSolicitudById.mockResolvedValue(solicitud({ sucursal: 3 }));
+    getSucursalesOrigen.mockResolvedValueOnce([9]);
+    getBranch.mockImplementation(async (id: number) => ({ id, nombre: 'X', zona_id: id === 9 ? 7 : 1 }));
+    const log = perfil({ rol: 'logistica', id: 'l-1', zonas: [{ id: 7, nombre: 'N' }] });
+    await expect(requireSolicitudAccess(log, 's-1')).resolves.toBeTruthy();
+    getBranch.mockReset();
   });
 
   it('should_deny_logistica_when_branch_has_no_zone', async () => {

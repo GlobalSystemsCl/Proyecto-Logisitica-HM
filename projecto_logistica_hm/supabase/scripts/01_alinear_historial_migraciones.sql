@@ -59,12 +59,14 @@ values
   ('20261113110000', 'traslado_numero_documentos'),
   ('20261118120000', 'codigo_sucursal_acopio'),
   ('20261120120000', 'importacion_stock'),
-  ('20261123120000', 'sucursal_activa')
+  ('20261123120000', 'sucursal_activa'),
+  ('20261215120000', 'un_vehiculo_por_solicitud'),
+  ('20261215130000', 'evento_ocupado_hasta_regreso')
 on conflict (version) do nothing;
 
 commit;
 
 -- -----------------------------------------------------------------------------
--- Verificación (ejecutar por separado): una fila por archivo de migrations/ (37 al 2026-11-23)
+-- Verificación (ejecutar por separado): una fila por archivo de migrations/ (39 al 2026-12-15)
 -- -----------------------------------------------------------------------------
 -- select version, name from supabase_migrations.schema_migrations order by version;

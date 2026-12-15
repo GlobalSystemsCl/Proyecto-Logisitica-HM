@@ -1,4 +1,3 @@
-import { diaChile } from '@/lib/reporteTraslados';
 import { esFechaValida } from '@/lib/calendario';
 
 /**
@@ -31,11 +30,6 @@ export const ESTADOS_SOLICITUD_TRASPASABLES = [
 
 /** Estados de traslado interno que se traspasan. */
 export const ESTADOS_TRASLADO_TRASPASABLES = ['pendiente', 'en_transito'] as const;
-
-/** Día de hoy en Chile (`YYYY-MM-DD`): el cron corre en un servidor en UTC. */
-export function hoyChile(ahora: Date = new Date()): string {
-  return diaChile(ahora.toISOString()) as string;
-}
 
 export interface DatosAusencia {
   titularId: string;

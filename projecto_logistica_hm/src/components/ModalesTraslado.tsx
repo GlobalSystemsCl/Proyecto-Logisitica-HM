@@ -4,8 +4,8 @@ import { useState } from 'react';
 import { AlertTriangle, CalendarClock, Camera, Loader2, PackageCheck, Truck, X } from 'lucide-react';
 import type { DatosRecepcion } from '@/lib/recepcion';
 import { validarMotivoCancelacion, validarRecepcion } from '@/lib/recepcion';
-import { formatFechaLarga, hoyISO } from '@/lib/fechas';
-import { errorFechaProgramacion } from '@/lib/calendario';
+import { formatFecha, formatFechaLarga, hoyISO } from '@/lib/fechas';
+import { errorFechaProgramacion, llegadaEstimada, llegaTarde } from '@/lib/calendario';
 import { ETIQUETA_FECHA_LIMITE } from '@/lib/textos';
 import SelectorCamion from '@/components/SelectorCamion';
 import { errorAsignacionTransporte } from '@/lib/transporte';
@@ -187,6 +187,88 @@ export function RecepcionModal({ titulo, subtitulo, vehiculos, permitirFotos, on
 }
 
 // -----------------------------------------------------------------------------
+// Regreso de un evento
+// -----------------------------------------------------------------------------
+
+interface RegresoEventoModalProps {
+  subtitulo?: string;
+  sucursales: Array<{ id: number; nombre: string | null }>;
+  /** Sucursal propuesta: de donde salió el vehículo. */
+  ubicacionInicial: number | null;
+  onCerrar: () => void;
+  onConfirmar: (ubicacionId: number) => Promise<string | null>;
+}
+
+/** El vehículo de un evento sigue ocupado hasta registrar a qué sucursal volvió. */
+export function RegresoEventoModal({ subtitulo, sucursales, ubicacionInicial, onCerrar, onConfirmar }: RegresoEventoModalProps) {
+  const [ubicacion, setUbicacion] = useState(ubicacionInicial !== null ? String(ubicacionInicial) : '');
+  const [error, setError] = useState<string | null>(null);
+  const [enviando, setEnviando] = useState(false);
+
+  async function enviar(e: React.FormEvent) {
+    e.preventDefault();
+    if (!ubicacion) {
+      setError('Indica a qué sucursal volvió el vehículo.');
+      return;
+    }
+    setEnviando(true);
+    try {
+      const resultado = await onConfirmar(Number(ubicacion));
+      if (resultado) setError(resultado);
+    } finally {
+      setEnviando(false);
+    }
+  }
+
+  return (
+    <Marco
+      titulo="Registrar regreso del evento"
+      subtitulo={subtitulo}
+      icono={<Truck className="w-5 h-5 text-sky-700" />}
+      onCerrar={onCerrar}
+    >
+      <form onSubmit={enviar} className="space-y-4">
+        <div>
+          <label htmlFor="regreso-sucursal" className="block text-xs font-semibold text-neutral-600 uppercase tracking-wider mb-1">
+            ¿A qué sucursal volvió? *
+          </label>
+          <select
+            id="regreso-sucursal"
+            value={ubicacion}
+            onChange={(e) => setUbicacion(e.target.value)}
+            className="w-full rounded-xl border border-neutral-300 p-2.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-neutral-900"
+          >
+            <option value="">Elige la sucursal</option>
+            {sucursales.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.nombre ?? `Sucursal ${s.id}`}
+              </option>
+            ))}
+          </select>
+        </div>
+        <p className="text-xs text-neutral-600">El vehículo queda disponible en esa sucursal y la solicitud se cierra.</p>
+        <MensajeError mensaje={error} />
+        <Botones onCancelar={onCerrar} enviando={enviando} textoConfirmar="Registrar regreso" />
+      </form>
+    </Marco>
+  );
+}
+
+/** Aviso de que, despachando ese día, el vehículo llegaría después de la fecha límite. No bloquea. */
+function AvisoPlazo({ dia, fechaLimite, diasTraslado }: { dia: string; fechaLimite: string | null; diasTraslado: number | null }) {
+  if (!llegaTarde(dia, fechaLimite, diasTraslado)) return null;
+  return (
+    <p className="flex items-start gap-2 text-xs text-red-800 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+      <AlertTriangle className="w-4 h-4 shrink-0" />
+      {diasTraslado
+        ? `El traslado tarda ${diasTraslado} días hábiles: llegaría el ${formatFecha(llegadaEstimada(dia, diasTraslado))}, después de la fecha límite (${formatFecha(fechaLimite)}).`
+        : `La fecha supera la fecha límite de entrega propuesta (${formatFecha(fechaLimite)}).`}{' '}
+      Si confirmas, quedará programada igual.
+    </p>
+  );
+}
+
+// -----------------------------------------------------------------------------
 // Cancelación en tránsito (R8)
 // -----------------------------------------------------------------------------
 
@@ -196,6 +278,8 @@ interface CancelarTransitoModalProps {
   sucursales: Array<{ id: number; nombre: string | null }>;
   /** Ubicación propuesta para el vehículo (normalmente la sucursal de origen). */
   ubicacionInicial: number | null;
+  /** Todavía no sale: no se pregunta dónde queda el vehículo, sigue en el origen. */
+  sinSalir?: boolean;
   onCerrar: () => void;
   onConfirmar: (motivo: string, ubicacionId: number | null) => Promise<string | null>;
 }
@@ -205,6 +289,7 @@ export function CancelarTransitoModal({
   subtitulo,
   sucursales,
   ubicacionInicial,
+  sinSalir = false,
   onCerrar,
   onConfirmar,
 }: CancelarTransitoModalProps) {
@@ -243,6 +328,9 @@ export function CancelarTransitoModal({
             className="w-full rounded-xl border border-neutral-300 p-3 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-neutral-900"
           />
         </div>
+        {sinSalir ? (
+          <p className="text-xs text-neutral-600">El vehículo aún no sale: sigue en su sucursal y queda disponible.</p>
+        ) : (
         <div>
           <label className="block text-xs font-semibold text-neutral-600 uppercase tracking-wider mb-1">
             ¿Dónde queda el vehículo? *
@@ -261,6 +349,7 @@ export function CancelarTransitoModal({
           </select>
           <p className="text-[11px] text-neutral-500 mt-1">El cambio de ubicación queda registrado en la auditoría.</p>
         </div>
+        )}
         <p className="text-xs text-neutral-600 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
           Se avisará por correo a todos los involucrados. Esta acción no se puede deshacer.
         </p>
@@ -283,6 +372,9 @@ interface ReprogramarModalProps {
   /** R10: para cambiar el camión o el transportista junto con la fecha (opcional). */
   empresas?: EmpresaTransporte[];
   transporteActual?: AsignacionTransporte | null;
+  fechaLimite?: string | null;
+  /** Días hábiles del traslado según las zonas (`diasDeTraslado`). */
+  diasTraslado?: number | null;
   onEmpresasCambiadas?: (empresas: EmpresaTransporte[]) => void;
   onCerrar: () => void;
   onConfirmar: (nuevaFecha: string, motivo: string, transporte: AsignacionTransporte | null) => Promise<string | null>;
@@ -294,6 +386,8 @@ export function ReprogramarModal({
   fechaPropuesta,
   empresas,
   transporteActual,
+  fechaLimite = null,
+  diasTraslado = null,
   onEmpresasCambiadas,
   onCerrar,
   onConfirmar,
@@ -342,7 +436,11 @@ export function ReprogramarModal({
             onChange={(e) => setFecha(e.target.value)}
             className="w-full rounded-xl border border-neutral-300 p-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-neutral-900"
           />
+          {empresas && (
+            <p className="text-[11px] text-neutral-500 mt-1">Para cambiar solo el camión o el transportista, deja la misma fecha.</p>
+          )}
         </div>
+        <AvisoPlazo dia={fecha} fechaLimite={fechaLimite} diasTraslado={diasTraslado} />
         <div>
           <label className="block text-xs font-semibold text-neutral-600 uppercase tracking-wider mb-1">Motivo (recomendado)</label>
           <textarea
@@ -362,7 +460,7 @@ export function ReprogramarModal({
           />
         )}
         <p className="text-xs text-neutral-600 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-          Se enviará un aviso urgente por correo al ejecutivo y a los jefes de local.
+          Se enviará un aviso urgente por correo al ejecutivo y a los jefes de local, también si solo cambia el transporte.
         </p>
         <MensajeError mensaje={error} />
         <Botones onCancelar={onCerrar} enviando={enviando} textoConfirmar="Reprogramar" />
@@ -384,8 +482,10 @@ interface ProgramarModalProps {
    * arrastrar (pantallas táctiles, teclado).
    */
   elegirFecha?: boolean;
-  /** Fecha límite propuesta: si el día la supera, se muestra el aviso. */
+  /** Fecha límite propuesta: si llegaría después, se muestra el aviso. */
   fechaLimite: string | null;
+  /** Días hábiles del traslado según las zonas (`diasDeTraslado`). */
+  diasTraslado?: number | null;
   /** R10: empresas activas con sus camiones activos. */
   empresas: EmpresaTransporte[];
   onEmpresasCambiadas: (empresas: EmpresaTransporte[]) => void;
@@ -402,6 +502,7 @@ export function ProgramarModal({
   fecha,
   elegirFecha = false,
   fechaLimite,
+  diasTraslado = null,
   empresas,
   onEmpresasCambiadas,
   onCerrar,
@@ -411,7 +512,7 @@ export function ProgramarModal({
   const [transporte, setTransporte] = useState<AsignacionTransporte | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
-  const fueraDePlazo = !!fechaLimite && !!dia && dia > fechaLimite.slice(0, 10);
+  const fueraDePlazo = llegaTarde(dia, fechaLimite, diasTraslado);
 
   async function enviar(e: React.FormEvent) {
     e.preventDefault();
@@ -468,12 +569,7 @@ export function ProgramarModal({
             </div>
           )}
         </div>
-        {fueraDePlazo && (
-          <p className="flex items-start gap-2 text-xs text-red-800 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
-            <AlertTriangle className="w-4 h-4 shrink-0" />
-            La fecha supera la fecha límite de entrega propuesta. Si confirmas, quedará programada igual.
-          </p>
-        )}
+        <AvisoPlazo dia={dia} fechaLimite={fechaLimite} diasTraslado={diasTraslado} />
         <SelectorCamion
           empresas={empresas}
           valor={transporte}

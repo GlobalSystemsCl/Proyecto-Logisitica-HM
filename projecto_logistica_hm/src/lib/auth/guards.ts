@@ -50,14 +50,14 @@ export function sucursalesDelPerfil(profile: UserProfile): number[] {
  *   - administrador: todas
  *   - participante (ejecutivo, jefe o logística asignados): la suya
  *   - jefe_local: sucursal origen o destino entre sus sucursales
- *   - logistica: sucursal origen dentro de sus zonas
+ *   - logistica: en sus zonas, la sucursal que pide o la de salida del vehículo
  *
- * `zonaOrigenId` es la zona de la sucursal origen (solo se usa para logística).
+ * `zonasIds`: zonas de esas sucursales (solo se usan para logística).
  */
 export function puedeAccederSolicitud(
   profile: UserProfile,
   solicitud: Pick<SolicitudMinima, 'sucursal' | 'sucursal_destino' | 'ejecutivo_id' | 'jefe_local_id' | 'logistica_id'>,
-  zonaOrigenId: number | null
+  zonasIds: Array<number | null>
 ): boolean {
   if (profile.rol === 'administrador') return true;
 
@@ -78,8 +78,7 @@ export function puedeAccederSolicitud(
   }
 
   if (profile.rol === 'logistica') {
-    if (zonaOrigenId === null) return false;
-    return (profile.zonas || []).some((z) => z.id === zonaOrigenId);
+    return (profile.zonas || []).some((z) => zonasIds.includes(z.id));
   }
 
   return false;
@@ -99,13 +98,16 @@ export async function requireSolicitudAccess(
   const solicitud = await SolicitudesService.getSolicitudById(solicitudId);
   if (!solicitud) throw new ErrorUsuario(MENSAJE_SIN_ACCESO_SOLICITUD);
 
-  let zonaOrigenId: number | null = null;
+  const zonas: Array<number | null> = [];
   if (profile.rol === 'logistica') {
-    const sucursal = await OrganizacionService.getBranch(solicitud.sucursal);
-    zonaOrigenId = sucursal?.zona_id ?? null;
+    const origenes = await SolicitudesService.getSucursalesOrigen(solicitudId);
+    const sucursales = await Promise.all(
+      [...new Set([solicitud.sucursal, ...origenes])].map((id) => OrganizacionService.getBranch(id))
+    );
+    zonas.push(...sucursales.map((s) => s?.zona_id ?? null));
   }
 
-  if (!puedeAccederSolicitud(profile, solicitud, zonaOrigenId)) {
+  if (!puedeAccederSolicitud(profile, solicitud, zonas)) {
     throw new ErrorUsuario(MENSAJE_SIN_ACCESO_SOLICITUD);
   }
   return solicitud;

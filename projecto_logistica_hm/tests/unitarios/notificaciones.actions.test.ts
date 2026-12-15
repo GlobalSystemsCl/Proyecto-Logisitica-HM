@@ -11,6 +11,7 @@ const getCurrentUserProfile = vi.fn();
 const notificarSolicitud = vi.fn(async () => ({ enviados: 1, fallidos: 0 }));
 const svc = {
   getSolicitudById: vi.fn(),
+  getSucursalesOrigen: vi.fn(async () => []),
   aprobarSolicitud: vi.fn(),
   rechazarSolicitud: vi.fn(),
   recalendarizarSolicitud: vi.fn(),

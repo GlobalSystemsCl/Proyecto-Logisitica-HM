@@ -109,27 +109,35 @@ beforeEach(() => {
 
 describe('cancelarTrasladoAction', () => {
   it('should_cancel_and_notify_when_user_is_logistica', async () => {
-    cancelarTraslado.mockResolvedValue({ success: true });
+    cancelarTraslado.mockResolvedValue({ success: true, estadoAnterior: 'en_transito' });
     getBranch.mockResolvedValue({ id: 1, nombre: 'Centro', zona_id: 7 });
 
     const res = await cancelarTrasladoAction('t-1', ' Camión averiado ', 1);
     await tick();
 
     expect(res.success).toBe(true);
-    expect(cancelarTraslado).toHaveBeenCalledWith('t-1', 'u-1', ' Camión averiado ', 1);
+    expect(cancelarTraslado).toHaveBeenCalledWith('t-1', 'u-1', ' Camión averiado ', 1, false);
     expect(notificarTrasladoInterno).toHaveBeenCalledWith('traslado_interno_cancelado', 't-1', 'u-1', {
       motivo: 'Camión averiado',
       ubicacionFinal: 'Centro',
+      estadoAnterior: 'en_transito',
     });
   });
 
-  it('should_reject_admin_when_cancelling_traslado_in_transit', async () => {
+  it('should_let_admin_cancel_pending_traslado_and_notify_previous_state', async () => {
     getCurrentUserProfile.mockResolvedValue(perfil({ rol: 'administrador' }));
+    cancelarTraslado.mockResolvedValue({ success: true, estadoAnterior: 'pendiente' });
 
-    const res = await cancelarTrasladoAction('t-1', 'Motivo válido', null);
+    const res = await cancelarTrasladoAction('t-1', 'Motivo válido', 1);
+    await tick();
 
-    expect(res).toEqual({ success: false, error: 'Solo Logística puede cancelar un traslado en tránsito.' });
-    expect(cancelarTraslado).not.toHaveBeenCalled();
+    expect(res.message).toContain('sigue en su sucursal');
+    expect(cancelarTraslado).toHaveBeenCalledWith('t-1', 'u-1', 'Motivo válido', 1, true);
+    expect(notificarTrasladoInterno).toHaveBeenCalledWith('traslado_interno_cancelado', 't-1', 'u-1', {
+      motivo: 'Motivo válido',
+      ubicacionFinal: null,
+      estadoAnterior: 'pendiente',
+    });
   });
 
   it('should_reject_jefe_local_when_cancelling_traslado_in_transit', async () => {
@@ -137,7 +145,7 @@ describe('cancelarTrasladoAction', () => {
 
     const res = await cancelarTrasladoAction('t-1', 'Motivo válido', null);
 
-    expect(res).toEqual({ success: false, error: 'Solo Logística puede cancelar un traslado en tránsito.' });
+    expect(res).toEqual({ success: false, error: 'Solo Logística o el Administrador pueden cancelar traslados.' });
     expect(cancelarTraslado).not.toHaveBeenCalled();
   });
 

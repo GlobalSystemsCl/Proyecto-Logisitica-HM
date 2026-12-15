@@ -3,7 +3,7 @@ import { AuthService } from '@/services/auth.service';
 import { AusenciaService } from '@/services/ausencia.service';
 import PageHeader from '@/components/PageHeader';
 import AusenciasClient from './AusenciasClient';
-import { hoyChile } from '@/lib/ausencias';
+import { hoyISO } from '@/lib/fechas';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,7 +22,7 @@ export default async function AusenciasPage() {
     redirect('/dashboard?error=unauthorized');
   }
 
-  const hoy = hoyChile();
+  const hoy = hoyISO();
   const procesadas = await AusenciaService.procesarPendientes(hoy, profile.id);
   const [ausencias, usuarios] = await Promise.all([AusenciaService.listar(), AusenciaService.usuariosLogistica()]);
 

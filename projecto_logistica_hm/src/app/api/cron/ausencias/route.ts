@@ -1,5 +1,5 @@
 import { AusenciaService } from '@/services/ausencia.service';
-import { hoyChile } from '@/lib/ausencias';
+import { hoyISO } from '@/lib/fechas';
 import { autorizadoCron } from '@/lib/cron';
 
 export const dynamic = 'force-dynamic';
@@ -13,7 +13,7 @@ export async function GET(request: Request) {
   if (!autorizadoCron(request.headers.get('authorization'), process.env.CRON_SECRET)) {
     return Response.json({ error: 'No autorizado' }, { status: 401 });
   }
-  const resultado = await AusenciaService.procesarPendientes(hoyChile(), null);
+  const resultado = await AusenciaService.procesarPendientes(hoyISO(), null);
   if (resultado.errores.length > 0) console.error('[cron ausencias]', resultado.errores);
   return Response.json(resultado);
 }

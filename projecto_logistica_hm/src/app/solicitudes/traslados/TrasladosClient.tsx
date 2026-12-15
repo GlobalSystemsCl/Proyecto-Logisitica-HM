@@ -529,8 +529,9 @@ export default function TrasladosClient({
               t.estado === 'en_transito' &&
               (viewerRol === 'administrador' ||
                 (viewerRol === 'jefe_local' && viewerSucursales.includes(t.destino_id)));
-            // R8: solo Logística cancela un traslado en tránsito.
-            const puedeCancelar = t.estado === 'en_transito' && viewerRol === 'logistica';
+            // R8: en tránsito solo cancela Logística; pendiente, también el administrador.
+            const puedeCancelar =
+              (t.estado === 'pendiente' && esOperador) || (t.estado === 'en_transito' && viewerRol === 'logistica');
             return (
               <div
                 key={t.id}
@@ -784,6 +785,7 @@ export default function TrasladosClient({
           subtitulo={`${cancelarTarget.origen_nombre ?? ''} → ${cancelarTarget.destino_nombre ?? ''}`}
           sucursales={sucursales.map((suc) => ({ id: suc.id, nombre: suc.nombre ?? null }))}
           ubicacionInicial={cancelarTarget.origen_id}
+          sinSalir={cancelarTarget.estado === 'pendiente'}
           onCerrar={() => setCancelarTarget(null)}
           onConfirmar={(motivo, ubicacion) => confirmarCancelacion(cancelarTarget, motivo, ubicacion)}
         />
