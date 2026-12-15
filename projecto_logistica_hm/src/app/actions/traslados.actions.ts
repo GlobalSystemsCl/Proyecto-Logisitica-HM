@@ -9,6 +9,7 @@ import { OrganizacionService } from '@/services/organizacion.service';
 import { SucursalesService } from '@/services/sucursales.service';
 import { UserProfile } from '@/types/auth.types';
 import type { CreateTrasladoInput, DocumentoTraslado } from '@/types/traslado.types';
+import type { DatosDespacho } from '@/types/transportista.types';
 import type { DatosRecepcion } from '@/lib/recepcion';
 import { NotificacionService } from '@/services/notificacion.service';
 import { enSegundoPlano } from '@/lib/segundoPlano';
@@ -51,10 +52,9 @@ export async function crearTrasladoAction(
   }
 }
 
-/** Logística despacha el traslado: pendiente -> en tránsito. */
 /**
- * R12: crea un traslado por cada vehículo seleccionado (mismo origen, destino
- * y transporte). Devuelve los creados y los omitidos con su motivo.
+ * R12: crea un traslado por cada vehículo seleccionado (mismo origen y
+ * destino). Devuelve los creados y los omitidos con su motivo.
  */
 export async function crearTrasladosAction(input: CreateTrasladoInput, vehiculoIds: string[]) {
   try {
@@ -82,8 +82,8 @@ export async function crearTrasladosAction(input: CreateTrasladoInput, vehiculoI
   }
 }
 
-/** R15: el número de guía es obligatorio para despachar. */
-export async function despacharTrasladoAction(trasladoId: string, numeroGuia: string) {
+/** Despacha con su guía, camión y conductor (obligatorios). */
+export async function despacharTrasladoAction(trasladoId: string, datos: DatosDespacho) {
   try {
     const profile = await getProfileOrThrow();
 
@@ -91,7 +91,7 @@ export async function despacharTrasladoAction(trasladoId: string, numeroGuia: st
       return { success: false, error: 'Solo Logística o el Administrador pueden despachar traslados.' };
     }
 
-    const result = await TrasladoService.despacharTraslado(trasladoId, profile.id, numeroGuia ?? '');
+    const result = await TrasladoService.despacharTraslado(trasladoId, profile.id, datos);
     if (!result.success) return { success: false, error: result.error };
 
     enSegundoPlano(() => NotificacionService.notificarTrasladoInterno('traslado_interno_despachado', trasladoId, profile.id));

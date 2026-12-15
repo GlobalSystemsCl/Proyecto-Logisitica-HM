@@ -457,14 +457,14 @@ export function plantillaCorreo(evento: EventoNotificacion, d: DatosCorreo): Pla
       titulo: 'Nuevo traslado interno',
       intro: 'Logística creó un traslado interno entre sucursales. La sucursal de origen prepara el vehículo y la de destino lo recibe.',
       etiqueta: { texto: 'Traslado interno', tono: 'info' },
-      extra: [fila('Transportista', d.transportista), fila('Observación', d.observacion)],
+      extra: [fila('Observación', d.observacion)],
     },
     traslado_interno_despachado: {
       asunto: `Traslado interno ${c} en camino`,
       titulo: 'Traslado interno en camino',
       intro: 'El traslado interno fue despachado y va en camino. Registra la recepción cuando llegue.',
       etiqueta: { texto: 'En camino', tono: 'info' },
-      extra: [fila('Salida', d.fechaHoraDespacho), fila('Transportista', d.transportista)],
+      extra: [fila('Salida', d.fechaHoraDespacho), fila('N° de guía', d.guia), fila('Transportista', d.transportista)],
     },
     traslado_interno_recepcionado: {
       asunto: `${prefijo}Traslado interno ${c} recibido${novedades ? ' con novedades' : ''}`,

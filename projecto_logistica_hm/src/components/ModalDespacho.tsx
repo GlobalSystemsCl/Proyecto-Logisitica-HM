@@ -10,7 +10,7 @@ import type { AsignacionTransporte, DatosDespacho, EmpresaTransporte } from '@/t
 
 interface Props {
   titulo: string;
-  /** Vehículo que sale: chasis y marca/modelo (las solicitudes antiguas pueden tener más de uno). */
+  /** Vehículo que sale: chasis y marca/modelo (los registros antiguos pueden tener más de uno). */
   vehiculos: string[];
   empresas: EmpresaTransporte[];
   onEmpresasCambiadas: (empresas: EmpresaTransporte[]) => void;
@@ -20,11 +20,12 @@ interface Props {
 }
 
 /**
- * Despachar una solicitud: recién al salir se sabe en qué guía y camión va
+ * Despachar una solicitud o un traslado interno: recién al salir se sabe en
+ * qué guía y camión va
  * (2026-12-15). Pide, en orden, el número de guía, la empresa de transporte
  * (por nombre o RUT), la patente y el conductor. Todo es obligatorio.
  */
-export default function ModalDespacharSolicitud({ titulo, vehiculos, empresas, onEmpresasCambiadas, onCancelar, onConfirmar }: Props) {
+export default function ModalDespacho({ titulo, vehiculos, empresas, onEmpresasCambiadas, onCancelar, onConfirmar }: Props) {
   const [guia, setGuia] = useState('');
   const [transporte, setTransporte] = useState<AsignacionTransporte | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -85,7 +86,6 @@ export default function ModalDespacharSolicitud({ titulo, vehiculos, empresas, o
             valor={transporte}
             onCambiar={setTransporte}
             onEmpresasCambiadas={onEmpresasCambiadas}
-            conductorObligatorio
             primerPaso={2}
           />
 

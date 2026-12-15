@@ -330,21 +330,21 @@ export const PREGUNTAS_FAQ: readonly PreguntaFaq[] = [
     roles: OPERAN_TRASLADOS,
     pregunta: '¿Qué vehículos puedo trasladar?',
     respuesta:
-      'Solo vehículos disponibles que estén en la sucursal de origen: no se pueden trasladar los reservados en una solicitud activa, los que ya tienen un traslado pendiente o en tránsito, los entregados al cliente ni los que no tienen sucursal. Al elegir el origen aparecen abajo sus vehículos; puedes buscarlos por chasis o patente. Al crear el traslado debes elegir el camión (búscalo por patente, nombre de la empresa o RUT) y el transportista.',
+      'Solo vehículos disponibles que estén en la sucursal de origen: no se pueden trasladar los reservados en una solicitud activa, los que ya tienen un traslado pendiente o en tránsito, los entregados al cliente ni los que no tienen sucursal. Al elegir el origen aparecen abajo sus vehículos; puedes buscarlos por chasis o patente. Al crear el traslado no se pide camión: se indica al despachar.',
   },
   {
     vista: 'traslados',
     roles: OPERAN_TRASLADOS,
     pregunta: '¿Puedo trasladar varios vehículos a la vez?',
     respuesta:
-      'Sí. Elige el origen (la lista muestra los vehículos de esa sucursal), marca los vehículos uno por uno o con "Seleccionar los de esta página" y usa "Crear N traslados". Se crea un traslado por vehículo, con el mismo origen, destino y camión, hasta 50 a la vez. Si alguno no se puede crear, el sistema dice cuál y por qué, y lo deja seleccionado para que lo corrijas.',
+      'Sí. Elige el origen (la lista muestra los vehículos de esa sucursal), marca los vehículos uno por uno o con "Seleccionar los de esta página" y usa "Crear N traslados". Se crea un traslado por vehículo, con el mismo origen y destino, hasta 50 a la vez. La guía y el camión se indican al despachar cada uno; varios traslados pueden ir en la misma guía. Si alguno no se puede crear, el sistema dice cuál y por qué, y lo deja seleccionado para que lo corrijas.',
   },
   {
     vista: 'traslados',
     roles: OPERAN_TRASLADOS,
-    pregunta: '¿Cómo indico el transporte de un traslado interno?',
+    pregunta: '¿Cómo despacho un traslado interno?',
     respuesta:
-      'En tres pasos: 1) busca la empresa de transporte por su RUT (o su nombre) y elígela; 2) elige el camión de esa empresa por su patente; 3) si quieres, elige el conductor en la lista, que muestra los conductores habituales de los camiones de esa empresa. El conductor es opcional. Si la empresa o la patente no están registradas, puedes registrarlas ahí mismo.',
+      'Usa "Despachar" en el traslado pendiente e indica, en orden: 1) el número de guía; 2) la empresa de transporte, buscada por nombre o RUT; 3) la patente del camión; 4) el conductor, de la lista de la empresa o escribiendo otro. Todo es obligatorio. Si la empresa o la patente no están registradas, puedes registrarlas ahí mismo.',
   },
   {
     vista: 'traslados',

@@ -122,11 +122,6 @@ describe('errorAsignacionTransporte', () => {
     );
   });
 
-  it('should_allow_missing_driver_when_driver_is_optional', () => {
-    expect(errorAsignacionTransporte([empresa()], { patente: 'ABCD-12', conductorNombre: null }, { conductorOpcional: true })).toBeNull();
-    expect(errorAsignacionTransporte([empresa()], null, { conductorOpcional: true })).toBe('Indica la patente del camión.');
-  });
-
   it('should_return_null_when_assignment_is_complete', () => {
     expect(errorAsignacionTransporte([empresa()], { patente: 'abcd12', conductorNombre: 'Pedro' })).toBeNull();
   });

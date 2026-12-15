@@ -83,9 +83,7 @@ export function coincideTransporte(
  */
 export function errorAsignacionTransporte(
   empresas: EmpresaTransporte[],
-  valor: { patente: string; conductorNombre: string | null } | null,
-  /** Traslados internos: el conductor no es obligatorio. */
-  opciones: { conductorOpcional?: boolean } = {}
+  valor: { patente: string; conductorNombre: string | null } | null
 ): string | null {
   if (!valor?.patente.trim()) return 'Indica la patente del camión.';
   if (!buscarCamion(empresas, valor.patente)) {
@@ -93,7 +91,7 @@ export function errorAsignacionTransporte(
     if (validarPatente(valor.patente)) return 'Elige el camión de la lista: búscalo por patente, empresa o RUT.';
     return 'La patente no está registrada: regístrala con su empresa antes de continuar.';
   }
-  if (!opciones.conductorOpcional && !valor.conductorNombre?.trim()) return 'Indica el nombre del conductor del camión.';
+  if (!valor.conductorNombre?.trim()) return 'Indica el nombre del conductor del camión.';
   return null;
 }
 

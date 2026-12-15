@@ -31,15 +31,14 @@ import { Marca } from '@/types/vehiculo.types';
 import { formatFecha } from '@/lib/fechas';
 import { CancelarTransitoModal, RecepcionModal } from '@/components/ModalesTraslado';
 import type { DatosRecepcion } from '@/lib/recepcion';
-import SelectorTransporteEmpresa from '@/components/SelectorTransporteEmpresa';
 import { MAX_TRASLADOS_POR_LOTE, mensajeResultadoLote } from '@/lib/trasladosLote';
 import { codigoTraslado } from '@/lib/codigoSolicitud';
 import { lineasVehiculos } from '@/lib/vehiculo';
 import { recibirTrasladoConFotos } from '@/lib/recepcionCliente';
 import DocumentosTraslado from '@/components/DocumentosTraslado';
-import type { AsignacionTransporte, EmpresaTransporte } from '@/types/transportista.types';
-import { errorAsignacionTransporte, textoTransporte } from '@/lib/transporte';
-import ModalGuiaDespacho from '@/components/ModalGuiaDespacho';
+import type { EmpresaTransporte } from '@/types/transportista.types';
+import { textoTransporte } from '@/lib/transporte';
+import ModalDespacho from '@/components/ModalDespacho';
 
 const PAGE_SIZE = 12;
 
@@ -89,7 +88,6 @@ export default function TrasladosClient({
   const [origen, setOrigen] = useState<number | ''>('');
   const [destino, setDestino] = useState<number | ''>('');
   const [observacion, setObservacion] = useState('');
-  const [transporte, setTransporte] = useState<AsignacionTransporte | null>(null);
   const [listaEmpresas, setListaEmpresas] = useState<EmpresaTransporte[]>(empresas);
   const [seleccionados, setSeleccionados] = useState<string[]>([]);
   /** R12: chasis o patente de cada vehículo elegido (para el resumen, aunque cambie de página). */
@@ -167,8 +165,7 @@ export default function TrasladosClient({
     if (nuevo !== '' && destino === nuevo) setDestino('');
   };
 
-  const errorTransporte = errorAsignacionTransporte(listaEmpresas, transporte, { conductorOpcional: true });
-  const puedeCrear = esOperador && origen !== '' && destino !== '' && seleccionados.length > 0 && !errorTransporte;
+  const puedeCrear = esOperador && origen !== '' && destino !== '' && seleccionados.length > 0;
 
   const handleBusqueda = (valor: string) => {
     setBusqueda(valor);
@@ -185,14 +182,13 @@ export default function TrasladosClient({
 
   const handleCrear = async () => {
     if (!puedeCrear) {
-      setFeedback({ tipo: 'error', mensaje: errorTransporte ?? 'Selecciona origen, destino y al menos un vehículo a trasladar.' });
+      setFeedback({ tipo: 'error', mensaje: 'Selecciona origen, destino y al menos un vehículo a trasladar.' });
       return;
     }
     const input: CreateTrasladoInput = {
       origen_id: Number(origen),
       destino_id: Number(destino),
       observacion: observacion.trim() || null,
-      transporte,
     };
     setLoading('crear');
     try {
@@ -209,7 +205,6 @@ export default function TrasladosClient({
         setFormOpen(false);
         setSeleccionados([]);
         setObservacion('');
-        setTransporte(null);
       } else {
         // Quedan seleccionados solo los que no se pudieron crear, para corregir y reintentar.
         setSeleccionados(result.omitidos.map((o) => o.vehiculoId));
@@ -219,23 +214,8 @@ export default function TrasladosClient({
     }
   };
 
-  /** R15: traslado a despachar (pide la guía del vehículo). */
+  /** Traslado a despachar (pide la guía, el camión y el conductor). */
   const [despacharTarget, setDespacharTarget] = useState<TrasladoInterno | null>(null);
-
-  const handleDespachar = async (id: string, numeroGuia: string) => {
-    setLoading(id);
-    try {
-      const result = await despacharTrasladoAction(id, numeroGuia);
-      if (!result.success) {
-        setFeedback({ tipo: 'error', mensaje: result.error ?? 'Error al despachar.' });
-      } else {
-        setDespacharTarget(null);
-        setFeedback({ tipo: 'success', mensaje: result.message ?? 'Traslado despachado.' });
-      }
-    } finally {
-      setLoading(null);
-    }
-  };
 
   const confirmarRecepcion = async (t: TrasladoInterno, datos: DatosRecepcion, fotos: File[]): Promise<string | null> => {
     // QA #49: fotos opcionales al recibir, en traslado_documento.
@@ -482,14 +462,6 @@ export default function TrasladosClient({
           </div>
 
           <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="sm:col-span-2">
-              <SelectorTransporteEmpresa
-                empresas={listaEmpresas}
-                valor={transporte}
-                onCambiar={setTransporte}
-                onEmpresasCambiadas={setListaEmpresas}
-              />
-            </div>
             <div className="sm:col-span-2 space-y-1.5">
               <label className="text-xs font-semibold text-neutral-600 uppercase tracking-wider">Observación</label>
               <textarea
@@ -499,6 +471,7 @@ export default function TrasladosClient({
                 className="w-full bg-white border border-neutral-300 rounded-xl px-3 py-2 text-sm text-neutral-900 focus:outline-none focus:ring-2 focus:ring-neutral-900 resize-none"
                 placeholder="Motivo o comentario del traslado (opcional)"
               />
+              <p className="text-xs text-neutral-500">La guía, el camión y el conductor se indican al despachar.</p>
             </div>
           </div>
 
@@ -678,7 +651,7 @@ export default function TrasladosClient({
                   Logística: {detalle.logistica_nombre ?? detalle.logistica_id} · Creado: {formatFecha(detalle.created_at)}
                 </p>
                 <p className="mt-1 text-xs text-neutral-500">
-                  Transporte: {textoTransporte(detalle) || 'Sin registrar'}
+                  Transporte: {textoTransporte(detalle) || (detalle.estado === 'pendiente' ? 'se indica al despachar' : 'Sin registrar')}
                 </p>
                 {detalle.observacion && (
                   <p className="mt-1 text-xs text-neutral-500 italic">“{detalle.observacion}”</p>
@@ -753,17 +726,18 @@ export default function TrasladosClient({
         </div>
       )}
       {despacharTarget && (
-        <ModalGuiaDespacho
+        <ModalDespacho
           titulo={`Despachar traslado ${codigoTraslado(despacharTarget)}`}
-          vehiculos={despacharTarget.vehiculos.map((v) => ({
-            id: v.traslado_vehiculo_id,
-            etiqueta: `${v.chasis} · ${v.marca} ${v.modelo}`,
-          }))}
-          ocupado={loading === despacharTarget.id}
+          vehiculos={despacharTarget.vehiculos.map((v) => `${v.chasis} · ${v.marca} ${v.modelo}`)}
+          empresas={listaEmpresas}
+          onEmpresasCambiadas={setListaEmpresas}
           onCancelar={() => setDespacharTarget(null)}
-          onConfirmar={(guias) => {
-            const guia = Object.values(guias)[0] ?? '';
-            void handleDespachar(despacharTarget.id, guia);
+          onConfirmar={async (datos) => {
+            const result = await despacharTrasladoAction(despacharTarget.id, datos);
+            if (!result.success) return result.error ?? 'No se pudo despachar el traslado.';
+            setDespacharTarget(null);
+            setFeedback({ tipo: 'success', mensaje: result.message ?? 'Traslado despachado.' });
+            return null;
           }}
         />
       )}

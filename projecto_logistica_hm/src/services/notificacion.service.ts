@@ -528,6 +528,7 @@ export class NotificacionService {
         destino: t.destino_nombre ?? `Sucursal ${t.destino_id}`,
         vehiculos: t.vehiculos.map((v) => `${v.patente ?? v.chasis} · ${v.marca} ${v.modelo}`),
         transportista: t.transportista?.nombre ?? null,
+        guia: guiasTexto(t.vehiculos) || null,
         fechaHoraDespacho: t.fecha_despacho ? formatFechaHora(t.fecha_despacho) : null,
         fechaRecepcion: t.fecha_recepcion ? formatFechaHora(t.fecha_recepcion) : null,
         conNovedades: t.recepcion_con_novedades === true,

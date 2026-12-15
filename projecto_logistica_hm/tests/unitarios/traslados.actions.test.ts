@@ -161,7 +161,7 @@ describe('cancelarTrasladoAction', () => {
 });
 
 describe('crearTrasladosAction', () => {
-  const input = { origen_id: 1, destino_id: 2, transporte: { patente: 'ABCD12', conductorNombre: null } };
+  const input = { origen_id: 1, destino_id: 2 };
 
   it('should_create_batch_with_actor_and_refresh_when_some_are_created', async () => {
     crearTrasladosEnLote.mockResolvedValue({ success: true, creados: [{ vehiculoId: 'v1', trasladoId: 't1' }], omitidos: [] });
@@ -246,7 +246,7 @@ describe('avisos de traslados internos', () => {
   it('should_notify_creation_with_the_new_transfer_id', async () => {
     crearTraslado.mockResolvedValue({ success: true, traslado: { id: 't-9' } });
 
-    const res = await crearTrasladoAction({ origen_id: 1, destino_id: 2, transporte: { patente: 'ABCD12', conductorNombre: null } }, ['v-1']);
+    const res = await crearTrasladoAction({ origen_id: 1, destino_id: 2 }, ['v-1']);
     await tick();
 
     expect(res.success).toBe(true);
@@ -255,14 +255,14 @@ describe('avisos de traslados internos', () => {
 
   it('should_not_notify_creation_when_it_fails', async () => {
     crearTraslado.mockResolvedValue({ success: false, error: 'x' });
-    await crearTrasladoAction({ origen_id: 1, destino_id: 2, transporte: { patente: 'ABCD12', conductorNombre: null } }, ['v-1']);
+    await crearTrasladoAction({ origen_id: 1, destino_id: 2 }, ['v-1']);
     await tick();
     expect(notificarTrasladoInterno).not.toHaveBeenCalled();
   });
 
   it('should_notify_dispatch', async () => {
     despacharTraslado.mockResolvedValue({ success: true });
-    await despacharTrasladoAction('t-1', 'G-100');
+    await despacharTrasladoAction('t-1', { numeroGuia: 'G-100', transporte: { patente: 'ABCD12', conductorNombre: 'Ana' } });
     await tick();
     expect(notificarTrasladoInterno).toHaveBeenCalledWith('traslado_interno_despachado', 't-1', 'u-1');
   });
@@ -307,7 +307,7 @@ describe('getTrasladosAction (Jefe de Local)', () => {
 });
 
 describe('crearTrasladosAction (aviso del lote)', () => {
-  const input = { origen_id: 1, destino_id: 2, transporte: { patente: 'ABCD12', conductorNombre: null } };
+  const input = { origen_id: 1, destino_id: 2 };
 
   it('should_send_a_single_notice_with_every_created_transfer', async () => {
     crearTrasladosEnLote.mockResolvedValue({

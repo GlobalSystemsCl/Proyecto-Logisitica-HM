@@ -12,7 +12,8 @@ import type {
 import { esFuncionInexistente, mensajeErrorUsuario } from '@/lib/errores';
 import { obtenerTodasLasFilas } from '@/lib/paginacion';
 import { mensajeVehiculosSinUbicacion } from '@/lib/vehiculo';
-import { normalizarGuia, validarGuias } from '@/lib/guiaDespacho';
+import { errorNumeroGuia, normalizarGuia } from '@/lib/guiaDespacho';
+import type { DatosDespacho } from '@/types/transportista.types';
 import { validarLoteTraslados, type OmitidoLote } from '@/lib/trasladosLote';
 import { sumarDias } from '@/lib/calendario';
 import { TransportistaService } from '@/services/transportista.service';
@@ -186,9 +187,6 @@ export class TrasladoService {
       if (input.origen_id === input.destino_id) {
         return { success: false, error: 'El origen y el destino del traslado deben ser distintos.' };
       }
-      // Todo traslado registra su transporte (R10: patente, empresa y transportista).
-      const transporte = await TransportistaService.resolverTransporte(input.transporte, { conductorOpcional: true });
-      if (!transporte.ok) return { success: false, error: transporte.error };
 
       const { data: sucursales, error: sucError } = await admin
         .from('sucursal')
@@ -283,7 +281,6 @@ export class TrasladoService {
           logistica_id: logisticaId,
           estado: 'pendiente',
           observacion: input.observacion?.trim() || null,
-          ...transporte.datos,
         })
         .select('id')
         .single();
@@ -326,10 +323,8 @@ export class TrasladoService {
     }
   }
 
-  /** Logística despacha: `pendiente` -> `en_transito` (+ `fecha_despacho`). */
   /**
-   * R12: crea un traslado por vehículo con el mismo origen, destino y
-   * transporte. Cada traslado se valida por separado (disponible, en la
+   * R12: crea un traslado por vehículo con el mismo origen y destino. Cada traslado se valida por separado (disponible, en la
    * sucursal de origen, sin otro traslado): los que fallan se informan con su
    * motivo y no impiden crear los demás.
    */
@@ -348,9 +343,6 @@ export class TrasladoService {
     if (input.origen_id === input.destino_id) {
       return { success: false, creados: [], omitidos: [], error: 'El origen y el destino del traslado deben ser distintos.' };
     }
-    // El transporte es el mismo para todos: si no sirve, no se intenta ninguno.
-    const transporte = await TransportistaService.resolverTransporte(input.transporte, { conductorOpcional: true });
-    if (!transporte.ok) return { success: false, creados: [], omitidos: [], error: transporte.error };
 
     const creados: Array<{ vehiculoId: string; trasladoId: string }> = [];
     const omitidos: OmitidoLote[] = [];
@@ -365,15 +357,18 @@ export class TrasladoService {
   }
 
   /**
-   * Despacha: `pendiente` -> `en_transito`. R15: exige el número de guía (el
-   * traslado lleva un solo vehículo) y lo guarda antes de cambiar el estado.
+   * Despacha: `pendiente` -> `en_transito`. Igual que en las solicitudes, aquí
+   * se indica la guía, el camión y el conductor (2026-12-15), obligatorios. La
+   * función SQL `fn_despachar_traslado_interno` guarda todo en una transacción.
    */
   static async despacharTraslado(
     trasladoId: string,
     logisticaId: string,
-    numeroGuia: string
+    datos: DatosDespacho
   ): Promise<{ success: boolean; error?: string }> {
     try {
+      const errorGuia = errorNumeroGuia(datos?.numeroGuia);
+      if (errorGuia) return { success: false, error: errorGuia };
       const admin = createAdminClient();
 
       const actual = await TrasladoService.getTrasladoById(trasladoId);
@@ -395,26 +390,19 @@ export class TrasladoService {
         }
       }
 
-      const ids = actual.vehiculos.map((v) => v.traslado_vehiculo_id);
-      const guia = normalizarGuia(numeroGuia);
-      const validas = validarGuias(ids, Object.fromEntries(ids.map((vid) => [vid, guia])));
-      if (!validas.ok) return { success: false, error: validas.error };
-      const { error: guiaError } = await admin
-        .from('traslado_interno_vehiculo')
-        .update({ numero_guia: guia })
-        .eq('traslado_id', trasladoId);
-      if (guiaError) return { success: false, error: mensajeErrorUsuario(guiaError, 'No se pudo guardar el número de guía.') };
+      const transporte = await TransportistaService.resolverTransporte(datos.transporte);
+      if (!transporte.ok) return { success: false, error: transporte.error };
 
-      const ahora = new Date().toISOString();
-      const { data, error } = await admin
-        .from('traslado_interno')
-        .update({ estado: 'en_transito', fecha_despacho: ahora })
-        .eq('id', trasladoId)
-        .eq('estado', 'pendiente')
-        .select('id');
-
-      if (error) return { success: false, error: mensajeErrorUsuario(error, 'No se pudo completar la operación.') };
-      if (Array.isArray(data) && data.length === 0) return { success: false, error: MENSAJE_CONFLICTO_TRASLADO };
+      const guia = normalizarGuia(datos.numeroGuia);
+      const { data: fechaDespacho, error } = await admin.rpc('fn_despachar_traslado_interno', {
+        p_traslado_id: trasladoId,
+        p_usuario_id: logisticaId,
+        p_numero_guia: guia,
+        p_transportista_id: transporte.datos.transportista_id,
+        p_patente: transporte.datos.patente_camion,
+        p_conductor: transporte.datos.conductor_nombre,
+      });
+      if (error) return { success: false, error: mensajeErrorUsuario(error, 'No se pudo despachar el traslado.') };
 
       await SolicitudesService.registrarAuditoria(
         logisticaId,
@@ -422,7 +410,7 @@ export class TrasladoService {
         trasladoId,
         'despacho',
         { estado: 'pendiente' },
-        { estado: 'en_transito', fecha_despacho: ahora, numero_guia: guia }
+        { estado: 'en_transito', fecha_despacho: fechaDespacho, numero_guia: guia, ...transporte.datos }
       );
 
       return { success: true };

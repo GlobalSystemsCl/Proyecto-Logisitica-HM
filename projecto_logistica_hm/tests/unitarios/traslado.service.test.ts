@@ -248,45 +248,69 @@ describe('TrasladoService', () => {
   });
 
   describe('despacharTraslado', () => {
-    it('should_save_guide_and_dispatch_when_guide_is_given', async () => {
-      admin.results.traslado_interno = [fila(filaTraslado()), fila(null)];
-      vi.spyOn(SolicitudesService, 'registrarAuditoria').mockResolvedValue(undefined);
+    const datos = { numeroGuia: '  GD 77 ', transporte: { patente: 'abcd-12', conductorNombre: 'Ana Soto' } };
+    const camion = () => fila({ conductor_nombre: 'Pedro', activo: true, transportista_id: 'tr-1', empresa: { activo: true } });
 
-      const res = await TrasladoService.despacharTraslado('t-1', 'log-1', '  GD 77 ');
+    it('should_save_guide_and_transport_in_one_transaction_and_audit', async () => {
+      admin.results.traslado_interno = [fila(filaTraslado())];
+      admin.results.camion = [camion()];
+      admin.rpc.mockResolvedValueOnce({ data: '2026-12-15T12:00:00Z', error: null });
+      const auditoria = vi.spyOn(SolicitudesService, 'registrarAuditoria').mockResolvedValue(undefined);
 
-      expect(res).toEqual({ success: true });
-      expect(admin.callsTo('traslado_interno_vehiculo')).toEqual([
-        ['update', { numero_guia: 'GD 77' }],
-        ['eq', 'traslado_id', 't-1'],
-      ]);
-      expect(admin.callsTo('traslado_interno')).toContainEqual(['update', expect.objectContaining({ estado: 'en_transito' })]);
+      expect(await TrasladoService.despacharTraslado('t-1', 'log-1', datos)).toEqual({ success: true });
+      expect(admin.rpc).toHaveBeenCalledWith('fn_despachar_traslado_interno', {
+        p_traslado_id: 't-1',
+        p_usuario_id: 'log-1',
+        p_numero_guia: 'GD 77',
+        p_transportista_id: 'tr-1',
+        p_patente: 'ABCD12',
+        p_conductor: 'Ana Soto',
+      });
+      expect(auditoria.mock.calls[0][5]).toMatchObject({ estado: 'en_transito', numero_guia: 'GD 77', patente_camion: 'ABCD12' });
     });
 
     it('should_let_zone_logistica_dispatch_and_reject_others', async () => {
-      admin.results.traslado_interno = [fila(filaTraslado()), fila(null), fila(filaTraslado())];
+      admin.results.traslado_interno = [fila(filaTraslado()), fila(filaTraslado())];
       admin.results.usuario = [fila({ rol: 'logistica' }), fila({ rol: 'logistica' })];
+      admin.results.camion = [camion()];
+      admin.rpc.mockResolvedValueOnce({ data: '2026-12-15T12:00:00Z', error: null });
       vi.spyOn(SolicitudesService, 'registrarAuditoria').mockResolvedValue(undefined);
       const zona = vi.spyOn(TrasladoService, 'tieneZonaDelTraslado').mockResolvedValueOnce(true).mockResolvedValueOnce(false);
 
-      expect(await TrasladoService.despacharTraslado('t-1', 'log-9', 'GD 1')).toEqual({ success: true });
-      expect((await TrasladoService.despacharTraslado('t-1', 'log-9', 'GD 1')).error).toContain('la de la zona');
+      expect(await TrasladoService.despacharTraslado('t-1', 'log-9', datos)).toEqual({ success: true });
+      expect((await TrasladoService.despacharTraslado('t-1', 'log-9', datos)).error).toContain('la de la zona');
+      expect(admin.rpc).toHaveBeenCalledTimes(1);
       zona.mockRestore();
     });
 
-    it('should_reject_without_guide_and_keep_transfer_pending', async () => {
+    it('should_reject_without_guide_transport_or_driver', async () => {
+      admin.results.traslado_interno = [fila(filaTraslado()), fila(filaTraslado())];
+      admin.results.camion = [fila({ conductor_nombre: null, activo: true, transportista_id: 'tr-1', empresa: { activo: true } })];
+
+      expect((await TrasladoService.despacharTraslado('t-1', 'log-1', { ...datos, numeroGuia: ' ' })).error).toContain('Indica el número de guía');
+      expect((await TrasladoService.despacharTraslado('t-1', 'log-1', { ...datos, transporte: null })).error).toContain('Indica la patente');
+      expect(
+        (await TrasladoService.despacharTraslado('t-1', 'log-1', { ...datos, transporte: { patente: 'ABCD12', conductorNombre: null } })).error
+      ).toContain('conductor');
+      expect(admin.rpc).not.toHaveBeenCalled();
+    });
+
+    it('should_return_database_message_without_auditing_when_state_changed', async () => {
       admin.results.traslado_interno = [fila(filaTraslado())];
+      admin.results.camion = [camion()];
+      admin.rpc.mockResolvedValueOnce({ data: null, error: { code: 'P0001', message: 'Solo los traslados pendientes pueden despacharse.' } });
+      const auditoria = vi.spyOn(SolicitudesService, 'registrarAuditoria').mockResolvedValue(undefined);
 
-      const res = await TrasladoService.despacharTraslado('t-1', 'log-1', '   ');
-
-      expect(res).toEqual({ success: false, error: 'Falta el número de guía de 1 vehículo: no se puede despachar sin guía.' });
-      expect(admin.callsTo('traslado_interno').some((c) => c[0] === 'update')).toBe(false);
-      expect(admin.callsTo('traslado_interno_vehiculo')).toHaveLength(0);
+      expect(await TrasladoService.despacharTraslado('t-1', 'log-1', datos)).toEqual({
+        success: false,
+        error: 'Solo los traslados pendientes pueden despacharse.',
+      });
+      expect(auditoria).not.toHaveBeenCalled();
     });
   });
 
   describe('crearTraslado', () => {
     it('should_crear_traslado_cuando_todos_los_vehiculos_estan_liberados_sin_validar_slots', async () => {
-      admin.results.camion = [fila({ conductor_nombre: 'Pedro', activo: true, transportista_id: 'tr-1', empresa: { activo: true } })];
       admin.results.sucursal = [fila([{ id: 1 }, { id: 2 }])];
       admin.results.usuario = [fila({ id: 'log-1', rol: 'logistica', activo: true })];
       admin.results.traslado_interno_vehiculo = [fila([]), fila(null)];
@@ -296,7 +320,7 @@ describe('TrasladoService', () => {
       const auditoria = vi.spyOn(SolicitudesService, 'registrarAuditoria').mockResolvedValue(undefined);
 
       const res = await TrasladoService.crearTraslado(
-        { origen_id: 1, destino_id: 2, transporte: { patente: 'ABCD12', conductorNombre: null } },
+        { origen_id: 1, destino_id: 2 },
         ['veh-1'],
         'log-1'
       );
@@ -308,7 +332,8 @@ describe('TrasladoService', () => {
       ]);
       expect(res.traslado?.id).toBe('t-1');
       const insert = admin.callsTo('traslado_interno').find((c) => c[0] === 'insert');
-      expect(insert?.[1]).toMatchObject({ transportista_id: 'tr-1', patente_camion: 'ABCD12', conductor_nombre: 'Pedro' });
+      // El camión se indica al despachar.
+      expect(insert?.[1]).not.toHaveProperty('patente_camion');
       expect(JSON.stringify(admin.callsTo('sucursal'))).not.toContain('slots');
       expect(admin.callsTo('solicitud_vehiculo').length).toBeGreaterThan(0);
       expect(auditoria).toHaveBeenCalled();
@@ -317,14 +342,13 @@ describe('TrasladoService', () => {
     it('should_reject_when_vehicle_has_no_branch_or_is_in_another_branch', async () => {
       const preparar = (ubicacion: number | null) => {
         admin.reset();
-        admin.results.camion = [fila({ conductor_nombre: 'Pedro', activo: true, transportista_id: 'tr-1', empresa: { activo: true } })];
         admin.results.sucursal = [fila([{ id: 1 }, { id: 2 }])];
         admin.results.usuario = [fila({ id: 'log-1', rol: 'logistica', activo: true })];
         admin.results.traslado_interno_vehiculo = [fila([])];
         admin.results.solicitud_vehiculo = [fila([]), fila([])];
         admin.results.vehiculo = [fila([{ id: 'veh-1', chasis: 'CH1', ubicacion }])];
       };
-      const entrada = { origen_id: 1, destino_id: 2, transporte: { patente: 'ABCD12', conductorNombre: null } };
+      const entrada = { origen_id: 1, destino_id: 2 };
 
       preparar(null);
       const sinUbicacion = await TrasladoService.crearTraslado(entrada, ['veh-1'], 'log-1');
@@ -337,14 +361,13 @@ describe('TrasladoService', () => {
     });
 
     it('should_rechazar_traslado_cuando_un_vehiculo_esta_vendido', async () => {
-      admin.results.camion = [fila({ conductor_nombre: 'Pedro', activo: true, transportista_id: 'tr-1', empresa: { activo: true } })];
       admin.results.sucursal = [fila([{ id: 1 }, { id: 2 }])];
       admin.results.usuario = [fila({ id: 'log-1', rol: 'logistica', activo: true })];
       admin.results.traslado_interno_vehiculo = [fila([])];
       admin.results.solicitud_vehiculo = [fila([]), fila([{ vehiculo_id: 'veh-2' }])];
 
       const res = await TrasladoService.crearTraslado(
-        { origen_id: 1, destino_id: 2, transporte: { patente: 'ABCD12', conductorNombre: null } },
+        { origen_id: 1, destino_id: 2 },
         ['veh-2'],
         'log-1'
       );
@@ -355,14 +378,13 @@ describe('TrasladoService', () => {
     });
 
     it('should_rechazar_traslado_cuando_un_vehiculo_esta_reservado_en_solicitud_activa', async () => {
-      admin.results.camion = [fila({ conductor_nombre: 'Pedro', activo: true, transportista_id: 'tr-1', empresa: { activo: true } })];
       admin.results.sucursal = [fila([{ id: 1 }, { id: 2 }])];
       admin.results.usuario = [fila({ id: 'log-1', rol: 'logistica', activo: true })];
       admin.results.traslado_interno_vehiculo = [fila([])];
       admin.results.solicitud_vehiculo = [fila([{ vehiculo_id: 'veh-2' }]), fila([])];
 
       const res = await TrasladoService.crearTraslado(
-        { origen_id: 1, destino_id: 2, transporte: { patente: 'ABCD12', conductorNombre: null } },
+        { origen_id: 1, destino_id: 2 },
         ['veh-2'],
         'log-1'
       );
@@ -374,14 +396,13 @@ describe('TrasladoService', () => {
 
     it('should_check_reservations_including_received_requests_when_creating_a_transfer', async () => {
       // Hallazgo #44: un vehículo recepcionado (falta entregarlo al cliente) no se traslada.
-      admin.results.camion = [fila({ conductor_nombre: 'Pedro', activo: true, transportista_id: 'tr-1', empresa: { activo: true } })];
       admin.results.sucursal = [fila([{ id: 1 }, { id: 2 }])];
       admin.results.usuario = [fila({ id: 'log-1', rol: 'logistica', activo: true })];
       admin.results.traslado_interno_vehiculo = [fila([])];
       admin.results.solicitud_vehiculo = [fila([{ vehiculo_id: 'veh-2' }]), fila([])];
 
       await TrasladoService.crearTraslado(
-        { origen_id: 1, destino_id: 2, transporte: { patente: 'ABCD12', conductorNombre: null } },
+        { origen_id: 1, destino_id: 2 },
         ['veh-2'],
         'log-1'
       );
@@ -390,30 +411,15 @@ describe('TrasladoService', () => {
     });
   });
 
-  describe('crearTraslado: transporte obligatorio (R10)', () => {
-    it('should_reject_when_transport_is_missing', async () => {
-      const res = await TrasladoService.crearTraslado({ origen_id: 1, destino_id: 2, transporte: null }, ['veh-1'], 'log-1');
-      expect(res).toEqual({ success: false, error: 'Indica la patente del camión y su conductor.' });
-      expect(admin.callsTo('traslado_interno')).toHaveLength(0);
-    });
-
-    it('should_reject_when_company_of_the_truck_is_inactive', async () => {
-      admin.results.camion = [fila({ conductor_nombre: 'Pedro', activo: true, transportista_id: 'tr-1', empresa: { activo: false } })];
-      const res = await TrasladoService.crearTraslado({ origen_id: 1, destino_id: 2, transporte: { patente: 'ABCD12', conductorNombre: null } }, ['veh-1'], 'log-1');
-      expect(res).toEqual({ success: false, error: 'El camión ABCD-12 o su empresa están desactivados.' });
-      expect(admin.callsTo('traslado_interno')).toHaveLength(0);
-    });
-  });
-
   describe('crearTraslado: un vehículo por traslado (R14)', () => {
     it('should_reject_when_more_than_one_vehicle_is_selected', async () => {
-      const res = await TrasladoService.crearTraslado({ origen_id: 1, destino_id: 2, transporte: { patente: 'ABCD12', conductorNombre: null } }, ['veh-1', 'veh-2'], 'log-1');
+      const res = await TrasladoService.crearTraslado({ origen_id: 1, destino_id: 2 }, ['veh-1', 'veh-2'], 'log-1');
       expect(res).toEqual({ success: false, error: 'Cada traslado interno lleva un solo vehículo.' });
       expect(admin.callsTo('traslado_interno')).toHaveLength(0);
     });
 
     it('should_reject_when_no_vehicle_is_selected', async () => {
-      const res = await TrasladoService.crearTraslado({ origen_id: 1, destino_id: 2, transporte: { patente: 'ABCD12', conductorNombre: null } }, [], 'log-1');
+      const res = await TrasladoService.crearTraslado({ origen_id: 1, destino_id: 2 }, [], 'log-1');
       expect(res).toEqual({ success: false, error: 'Debes seleccionar el vehículo del traslado.' });
     });
   });
@@ -599,7 +605,7 @@ describe('TrasladoService', () => {
 });
 
 describe('TrasladoService.crearTrasladosEnLote (R12)', () => {
-  const input = { origen_id: 1, destino_id: 2, transporte: { patente: 'ABCD12', conductorNombre: null } };
+  const input = { origen_id: 1, destino_id: 2 };
 
   beforeEach(() => {
     admin.reset();
@@ -611,11 +617,6 @@ describe('TrasladoService.crearTrasladosEnLote (R12)', () => {
   });
 
   it('should_create_one_transfer_per_vehicle_and_report_skipped_ones', async () => {
-    const { TransportistaService } = await import('@/services/transportista.service');
-    vi.spyOn(TransportistaService, 'resolverTransporte').mockResolvedValue({
-      ok: true,
-      datos: { transportista_id: 'e1', patente_camion: 'ABCD12', conductor_nombre: 'Pedro' },
-    });
     const crear = vi
       .spyOn(TrasladoService, 'crearTraslado')
       .mockResolvedValueOnce({ success: true, traslado: { id: 't-1' } as never })
@@ -633,17 +634,9 @@ describe('TrasladoService.crearTrasladosEnLote (R12)', () => {
     });
   });
 
-  it('should_not_try_any_transfer_when_transport_or_selection_is_invalid', async () => {
-    const { TransportistaService } = await import('@/services/transportista.service');
-    vi.spyOn(TransportistaService, 'resolverTransporte').mockResolvedValue({ ok: false, error: 'La patente no está registrada.' });
+  it('should_not_try_any_transfer_when_selection_or_route_is_invalid', async () => {
     const crear = vi.spyOn(TrasladoService, 'crearTraslado');
 
-    expect(await TrasladoService.crearTrasladosEnLote(input, ['v1'], 'log-1')).toEqual({
-      success: false,
-      creados: [],
-      omitidos: [],
-      error: 'La patente no está registrada.',
-    });
     expect((await TrasladoService.crearTrasladosEnLote(input, [], 'log-1')).error).toBe('Selecciona al menos un vehículo para trasladar.');
     expect((await TrasladoService.crearTrasladosEnLote({ ...input, destino_id: 1 }, ['v1'], 'log-1')).error).toBe(
       'El origen y el destino del traslado deben ser distintos.'

@@ -15,8 +15,6 @@ interface Props {
   onCambiar: (valor: AsignacionTransporte | null) => void;
   /** Se llama con la lista actualizada al registrar una empresa o un camión aquí mismo. */
   onEmpresasCambiadas: (empresas: EmpresaTransporte[]) => void;
-  /** Despacho de solicitudes: hay que indicar el conductor (se puede escribir uno que no esté en la lista). */
-  conductorObligatorio?: boolean;
   /** Número con que parte la lista de pasos, si el formulario tiene otros antes. */
   primerPaso?: number;
 }
@@ -30,9 +28,9 @@ const LISTA = 'absolute z-20 mt-1 w-full max-h-64 overflow-y-auto rounded-xl bor
 const OPCION = 'w-full text-left px-3 py-2 hover:bg-neutral-50 cursor-pointer flex items-start gap-2';
 
 /**
- * Transporte de un despacho o de un traslado interno, en tres pasos: 1) la
- * empresa, buscada por nombre o RUT; 2) el camión de esa empresa, por patente;
- * 3) el conductor, elegido de los habituales de los camiones de la empresa. Si la
+ * Transporte de un despacho, en tres pasos: 1) la empresa, buscada por nombre
+ * o RUT; 2) el camión de esa empresa, por patente; 3) el conductor, elegido de
+ * los habituales de los camiones de la empresa o escrito a mano. Si la
  * empresa o la patente no están registradas, se registran aquí mismo.
  */
 export default function SelectorTransporteEmpresa({
@@ -40,7 +38,6 @@ export default function SelectorTransporteEmpresa({
   valor,
   onCambiar,
   onEmpresasCambiadas,
-  conductorObligatorio = false,
   primerPaso = 1,
 }: Props) {
   const id = useId();
@@ -61,7 +58,7 @@ export default function SelectorTransporteEmpresa({
   const conductores = empresa ? conductoresDeEmpresa(empresa) : [];
   const [otroConductor, setOtroConductor] = useState(false);
   // Sin conductores registrados no hay lista que mostrar: se escribe directo.
-  const escribirConductor = conductorObligatorio && (otroConductor || conductores.length === 0);
+  const escribirConductor = otroConductor || conductores.length === 0;
 
   const [nuevaEmpresa, setNuevaEmpresa] = useState({ nombre: '', rut: '' });
   const [conductorCamionNuevo, setConductorCamionNuevo] = useState('');
@@ -321,7 +318,7 @@ export default function SelectorTransporteEmpresa({
       {empresa && camionElegido && (
         <div className="space-y-1.5">
           <label htmlFor={`${id}-conductor`} className={ETIQUETA}>
-            {primerPaso + 2}. Conductor {conductorObligatorio ? '*' : '(opcional)'}
+            {primerPaso + 2}. Conductor *
           </label>
           {conductores.length > 0 && (
           <select
@@ -334,14 +331,14 @@ export default function SelectorTransporteEmpresa({
             }}
             className={INPUT}
           >
-            <option value="">{conductorObligatorio ? 'Elige el conductor' : 'Sin indicar'}</option>
+            <option value="">Elige el conductor</option>
             {conductores.map((n) => (
               <option key={n} value={n}>
                 {n}
                 {n === camionElegido.conductor_nombre ? ' (habitual de este camión)' : ''}
               </option>
             ))}
-            {conductorObligatorio && <option value={OTRO_CONDUCTOR}>Otro conductor…</option>}
+            <option value={OTRO_CONDUCTOR}>Otro conductor…</option>
           </select>
           )}
           {escribirConductor && (
@@ -355,9 +352,6 @@ export default function SelectorTransporteEmpresa({
               className={INPUT}
               aria-label="Nombre del conductor"
             />
-          )}
-          {!conductorObligatorio && conductores.length === 0 && (
-            <p className="text-xs text-neutral-500">La empresa no tiene conductores registrados.</p>
           )}
         </div>
       )}

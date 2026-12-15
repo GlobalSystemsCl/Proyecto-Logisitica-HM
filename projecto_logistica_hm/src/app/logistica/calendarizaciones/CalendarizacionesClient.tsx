@@ -63,7 +63,7 @@ import {
 } from '@/lib/calendario';
 import { urlSinParametro } from '@/lib/enlaceNotificacion';
 import AbrirSolicitudDesdeUrl from '@/components/AbrirSolicitudDesdeUrl';
-import ModalDespacharSolicitud from '@/components/ModalDespacharSolicitud';
+import ModalDespacho from '@/components/ModalDespacho';
 import { useConfirmacion } from '@/components/Confirmacion';
 import { lineasVehiculos } from '@/lib/vehiculo';
 import { rutaSolicitud } from '@/lib/origenSolicitud';
@@ -738,7 +738,7 @@ export default function CalendarizacionesClient({
 
       {/* Modales */}
       {despachar && (
-        <ModalDespacharSolicitud
+        <ModalDespacho
           titulo={`Despachar solicitud ${numero(despachar)}`}
           vehiculos={despachar.vehiculos.map((v) => `${v.chasis} · ${v.marca} ${v.modelo}`)}
           empresas={listaEmpresas}

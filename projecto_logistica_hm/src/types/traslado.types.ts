@@ -1,5 +1,5 @@
 import type { DisponibilidadVehiculo } from './sucursal.types';
-import type { AsignacionTransporte, TransportistaResumen } from './transportista.types';
+import type { TransportistaResumen } from './transportista.types';
 
 /**
  * Estados de `public.traslado_interno` (enum PostgreSQL `estado_traslado`).
@@ -63,7 +63,7 @@ export interface TrasladoInterno {
   /** R13: registro de la recepción en destino. */
   recepcion_con_novedades: boolean | null;
   observacion_recepcion: string | null;
-  /** Empresa de transporte (obligatoria desde el 2026-10-20; los anteriores no tienen). */
+  /** Empresa de transporte: se indica al despachar (pendiente: null). */
   transportista: TransportistaResumen | null;
   /** R10: patente del camión y transportista (conductor) usados (desde el 2026-11-11). */
   patente_camion: string | null;
@@ -76,8 +76,6 @@ export interface CreateTrasladoInput {
   origen_id: number;
   destino_id: number;
   observacion?: string | null;
-  /** Obligatorio (R10): patente del camión y transportista del viaje. */
-  transporte: AsignacionTransporte | null;
 }
 
 /**
