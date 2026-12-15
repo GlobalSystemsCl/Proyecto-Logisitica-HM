@@ -514,7 +514,7 @@ export default function SolicitudesClient({
     e.preventDefault();
     if (selectedVehiculos.size === 0) {
       setVehiculoError(true);
-      setCreateError('Debes seleccionar al menos un vehículo: una solicitud no puede existir sin vehículos.');
+      setCreateError('Debes seleccionar un vehículo: una solicitud no puede existir sin vehículo.');
       return;
     }
     if (claseVentaForm === 'mixta') {
@@ -1209,7 +1209,7 @@ export default function SolicitudesClient({
                   />
                   {minimaEntrega && (
                     <p className={`text-xs ${fechaLimite && fechaLimite < minimaEntrega.fecha ? 'text-red-700' : 'text-neutral-500'}`}>
-                      Desde el {formatFecha(minimaEntrega.fecha)} por el traslado del vehículo más lejano ({minimaEntrega.detalle}).
+                      Desde el {formatFecha(minimaEntrega.fecha)} por el traslado del vehículo ({minimaEntrega.detalle}).
                     </p>
                   )}
                 </div>
@@ -1321,7 +1321,7 @@ export default function SolicitudesClient({
               {/* Vehículos */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <label className="text-xs font-semibold text-neutral-600 uppercase tracking-wider">Reservar Vehículos *</label>
+                  <label className="text-xs font-semibold text-neutral-600 uppercase tracking-wider">Reservar Vehículo * (solo uno)</label>
                   <span className={`text-[10px] font-semibold uppercase tracking-wider ${selectedVehiculos.size > 0 ? 'bg-neutral-900 text-white' : 'bg-neutral-100 text-neutral-500'} px-2 py-0.5 rounded-lg`}>
                     {selectedVehiculos.size} seleccionado{selectedVehiculos.size === 1 ? '' : 's'}
                   </span>
@@ -1397,10 +1397,8 @@ export default function SolicitudesClient({
                           disabled={v.reservado_en_activa}
                           checked={selectedVehiculos.has(v.id)}
                           onChange={(e) => {
-                            const next = new Set(selectedVehiculos);
-                            if (e.target.checked) next.add(v.id);
-                            else next.delete(v.id);
-                            setSelectedVehiculos(next);
+                            // Un solo vehículo por solicitud: elegir otro reemplaza al anterior.
+                            setSelectedVehiculos(new Set(e.target.checked ? [v.id] : []));
                             if (createError) setCreateError(null);
                           }}
                           className={`accent-neutral-900 ${v.reservado_en_activa ? 'pointer-events-none' : ''}`}
@@ -1421,7 +1419,7 @@ export default function SolicitudesClient({
                 {/* QA #9: los avisos van bajo la lista; arriba la desplazaban y el siguiente clic caía en otro vehículo. */}
                 {claseVentaForm === 'sin_traslado' && (
                   <p className="text-xs text-green-800 bg-green-50 border border-green-200 rounded-lg px-3 py-2">
-                    Los vehículos elegidos ya están en la sucursal de destino: no requieren traslado. Al aprobarse, la solicitud
+                    El vehículo elegido ya está en la sucursal de destino: no requiere traslado. Al aprobarse, la solicitud
                     quedará lista para entregar al cliente, sin pasar por Logística.
                   </p>
                 )}
@@ -1431,7 +1429,7 @@ export default function SolicitudesClient({
 
                 {vehiculoError && selectedVehiculos.size === 0 && (
                   <p className="text-xs text-red-600 font-medium flex items-center gap-1.5">
-                    <AlertCircle className="w-3.5 h-3.5" /> Selecciona al menos un vehículo para poder crear la solicitud.
+                    <AlertCircle className="w-3.5 h-3.5" /> Selecciona un vehículo para poder crear la solicitud.
                   </p>
                 )}
               </div>

@@ -156,14 +156,14 @@ export const PREGUNTAS_FAQ: readonly PreguntaFaq[] = [
     roles: CREAN,
     pregunta: '¿Cómo creo una solicitud?',
     respuesta:
-      'Usa "Nueva Solicitud", elige el tipo (venta o evento), los vehículos (al menos uno; puedes buscarlos por chasis o patente; solo aparecen los que tienen sucursal de origen, los que están en tránsito o en container no se pueden pedir) y la fecha límite de entrega propuesta. No puede ser anterior a hoy ni al tiempo de traslado entre la zona del vehículo y la del destino, en días hábiles: 2 dentro de una misma zona, 5 entre Santiago y Centro o Sur, 7 entre Centro y Sur, y 10 entre Norte y cualquier otra zona. Con varios vehículos manda el más lejano. Bajo la fecha se indica la mínima y la ruta que la fija. Los vehículos que ya están en otra solicitud aparecen como "Ocupado": al tocarlos se muestra en qué solicitud están, su VIN y modelo, y el correo de los administradores por si lo necesitas con urgencia. Si la crea un ejecutivo, en una venta el destino es su sucursal y queda pendiente de aprobación. Si la crea un jefe de local, queda aprobada.',
+      'Usa "Nueva Solicitud", elige el tipo (venta o evento), el vehículo (uno por solicitud: si marcas otro, reemplaza al anterior; puedes buscarlo por chasis o patente; solo aparecen los que tienen sucursal de origen, los que están en tránsito o en container no se pueden pedir) y la fecha límite de entrega propuesta. No puede ser anterior a hoy ni al tiempo de traslado entre la zona del vehículo y la del destino, en días hábiles: 2 dentro de una misma zona, 5 entre Santiago y Centro o Sur, 7 entre Centro y Sur, y 10 entre Norte y cualquier otra zona. Bajo la fecha se indica la mínima y la ruta que la fija. Los vehículos que ya están en otra solicitud aparecen como "Ocupado": al tocarlos se muestra en qué solicitud están, su VIN y modelo, y el correo de los administradores por si lo necesitas con urgencia. Si la crea un ejecutivo, en una venta el destino es su sucursal y queda pendiente de aprobación. Si la crea un jefe de local, queda aprobada.',
   },
   {
     vista: 'solicitudes',
     roles: CREAN,
     pregunta: '¿Y si el vehículo ya está en mi sucursal?',
     respuesta:
-      'Crea la solicitud de venta igual. Si todos los vehículos ya están en la sucursal de destino, el formulario lo indica: no requiere traslado. Cuando el jefe de local la aprueba, queda directo "Recepcionada" (lista para entregar), sin pasar por la cola ni por Logística, y el ejecutivo recibe el aviso para usar "Entregar a cliente". No se pueden mezclar en una misma solicitud vehículos que ya están en la sucursal con otros que vienen de otra: crea dos solicitudes.',
+      'Crea la solicitud de venta igual. Si el vehículo ya está en la sucursal de destino, el formulario lo indica: no requiere traslado. Cuando el jefe de local la aprueba, queda directo "Recepcionada" (lista para entregar), sin pasar por la cola ni por Logística, y el ejecutivo recibe el aviso para usar "Entregar a cliente".',
   },
   {
     vista: 'solicitudes',
