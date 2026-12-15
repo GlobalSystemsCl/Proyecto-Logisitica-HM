@@ -59,7 +59,7 @@ import { iniciadorId, iniciadorNombre } from '@/lib/iniciador';
 import { codigoSolicitud } from '@/lib/codigoSolicitud';
 import { tieneUbicacion } from '@/lib/vehiculo';
 import { MENSAJE_MEZCLA_SUCURSAL, clasificarVenta } from '@/lib/ventaSucursal';
-import { errorFechaMinimaEntrega, fechaMinimaEntrega } from '@/lib/tiemposTraslado';
+import { errorFechaMinimaEntrega, fechaMinimaEntrega, zonasPorSucursal } from '@/lib/tiemposTraslado';
 import { mensajeVehiculoOcupado } from '@/lib/vehiculoOcupado';
 import { ACEPTA_DOCUMENTOS, TEXTO_FORMATOS_DOCUMENTO, revisarArchivoElegido } from '@/lib/archivos';
 import { useConfirmacion } from '@/components/Confirmacion';
@@ -288,8 +288,13 @@ export default function SolicitudesClient({
     if (claseVentaForm === 'sin_traslado') return null;
     const ubicacionPorId = new Map(vehiculos.map((v) => [v.id, v.ubicacion]));
     const destino = tipoSel === 'venta' ? Number(sucursalDestinoSel) || null : Number(sucursalSel) || null;
-    return fechaMinimaEntrega(Array.from(selectedVehiculos).map((id) => ubicacionPorId.get(id)), destino, hoyISO());
-  }, [vehiculos, tipoSel, sucursalDestinoSel, sucursalSel, selectedVehiculos, claseVentaForm]);
+    return fechaMinimaEntrega(
+      Array.from(selectedVehiculos).map((id) => ubicacionPorId.get(id)),
+      destino,
+      zonasPorSucursal(sucursales),
+      hoyISO()
+    );
+  }, [vehiculos, sucursales, tipoSel, sucursalDestinoSel, sucursalSel, selectedVehiculos, claseVentaForm]);
 
   const vehiculosFiltrados = useMemo(() => {
     const term = vehiculoSearch.trim().toLowerCase();

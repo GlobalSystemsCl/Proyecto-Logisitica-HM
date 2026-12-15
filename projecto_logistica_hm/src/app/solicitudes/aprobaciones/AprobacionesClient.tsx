@@ -30,14 +30,17 @@ import AbrirSolicitudDesdeUrl from '@/components/AbrirSolicitudDesdeUrl';
 import { useConfirmacion } from '@/components/Confirmacion';
 import { esClicEnControl } from '@/components/FilaAbreDetalle';
 import { coincideBusquedaBandeja } from '@/lib/buscadorBandeja';
-import { fechaMinimaEntrega, type FechaMinimaEntrega } from '@/lib/tiemposTraslado';
+import { fechaMinimaEntrega, type FechaMinimaEntrega, type ZonasPorSucursal } from '@/lib/tiemposTraslado';
+
+const SIN_ZONAS: ZonasPorSucursal = {};
 
 /** Fecha mínima de entrega por los tiempos de traslado de sus vehículos (null si no aplica). */
-function minimaDeSolicitud(sol: SolicitudLista): FechaMinimaEntrega | null {
+function minimaDeSolicitud(sol: SolicitudLista, zonas: ZonasPorSucursal): FechaMinimaEntrega | null {
   if (sol.sin_traslado) return null;
   return fechaMinimaEntrega(
     (sol.vehiculos ?? []).map((v) => v.sucursal_origen),
     sol.sucursal_destino ?? sol.sucursal,
+    zonas,
     hoyISO()
   );
 }
@@ -58,6 +61,8 @@ interface ViewerInfo {
 interface AprobacionesClientProps {
   solicitudes: SolicitudLista[];
   vehiculos: VehiculoInventario[];
+  /** Zona de cada sucursal, para la fecha mínima por tiempo de traslado. */
+  zonasSucursales?: ZonasPorSucursal;
   /** Sucursales del Jefe Local: principal + las que encabeza como encargado. */
   sucursalesAsignadas: UsuarioSucursalAsignada[];
   viewer: ViewerInfo;
@@ -87,6 +92,7 @@ const tipoLabel = ETIQUETA_TIPO_SOLICITUD;
 export default function AprobacionesClient({
   solicitudes,
   vehiculos,
+  zonasSucursales = SIN_ZONAS,
   sucursalesAsignadas,
   viewer,
   solicitudInicialId = null,
@@ -96,7 +102,10 @@ export default function AprobacionesClient({
   const [rejectTarget, setRejectTarget] = useState<SolicitudLista | null>(null);
   const [rejectMotivo, setRejectMotivo] = useState('');
   const [approveTarget, setApproveTarget] = useState<SolicitudLista | null>(null);
-  const minimaAprobacion = useMemo(() => (approveTarget ? minimaDeSolicitud(approveTarget) : null), [approveTarget]);
+  const minimaAprobacion = useMemo(
+    () => (approveTarget ? minimaDeSolicitud(approveTarget, zonasSucursales) : null),
+    [approveTarget, zonasSucursales]
+  );
   const [aprobacionFecha, setAprobacionFecha] = useState('');
   const [editarFecha, setEditarFecha] = useState(false);
   const { avisar, dialogoConfirmacion } = useConfirmacion();
@@ -142,7 +151,7 @@ export default function AprobacionesClient({
 
   function abrirAprobacion(sol: SolicitudLista) {
     const fecha = fechaInputValue(sol.fecha_limite);
-    const minima = minimaDeSolicitud(sol);
+    const minima = minimaDeSolicitud(sol, zonasSucursales);
     // Vencida o ya más corta que el tiempo de traslado: hay que elegir otra.
     const vencida = !!fecha && (fecha < hoyISO() || (!!minima && fecha < minima.fecha));
     setFechaVencida(vencida ? fecha : null);

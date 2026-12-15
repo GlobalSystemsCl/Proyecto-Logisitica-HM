@@ -2562,10 +2562,18 @@ describe('SolicitudesService.getCooldownsInsistencia (QA #2)', () => {
 });
 
 describe('SolicitudesService: tiempos de traslado', () => {
+  // Zonas: 101 y 410 en Centro (2), 126 en Sur (4), 999 sin zona. Centro → Sur: 7 días hábiles.
+  const ZONAS_SUCURSAL = [
+    { id: 101, zona_id: 2 },
+    { id: 410, zona_id: 2 },
+    { id: 126, zona_id: 4 },
+    { id: 999, zona_id: null },
+  ];
+
   beforeEach(() => {
     admin.reset();
     vi.clearAllMocks();
-    // 2026-12-15 es martes: Torquemada (410) → Talca (126) son 7 días hábiles, mínimo 2026-12-24.
+    // 2026-12-15 es martes: + 7 días hábiles = 2026-12-24.
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-12-15T12:00:00'));
     vi.spyOn(SolicitudesService, 'validarVehiculosConUbicacion').mockResolvedValue(null);
@@ -2578,21 +2586,36 @@ describe('SolicitudesService: tiempos de traslado', () => {
 
   it('should_reject_date_before_farthest_vehicle_transfer_when_validating', async () => {
     admin.results.vehiculo = [fila([{ id: 'v-1', ubicacion: 101 }, { id: 'v-2', ubicacion: 410 }])];
+    admin.results.sucursal = [fila(ZONAS_SUCURSAL)];
     const error = await SolicitudesService.validarFechaPorTraslado(adminClient, '2026-12-23', ['v-1', 'v-2'], 126);
     expect(error).toContain('24/12/2026');
-    expect(error).toContain('Torquemada → Talca');
+    expect(error).toContain('Centro → Sur: 7 días hábiles');
+    expect(admin.callsTo('sucursal')).toContainEqual(['in', 'id', [101, 410, 126]]);
   });
 
-  it('should_accept_date_from_minimum_or_when_route_has_no_days_or_no_vehicles', async () => {
-    admin.results.vehiculo = [fila([{ id: 'v-2', ubicacion: 410 }]), fila([{ id: 'v-1', ubicacion: 101 }])];
+  it('should_accept_date_from_minimum_or_when_zone_is_missing_or_no_vehicles', async () => {
+    admin.results.vehiculo = [fila([{ id: 'v-2', ubicacion: 410 }]), fila([{ id: 'v-9', ubicacion: 999 }])];
+    admin.results.sucursal = [fila(ZONAS_SUCURSAL), fila(ZONAS_SUCURSAL)];
     expect(await SolicitudesService.validarFechaPorTraslado(adminClient, '2026-12-24', ['v-2'], 126)).toBeNull();
-    expect(await SolicitudesService.validarFechaPorTraslado(adminClient, '2026-12-16', ['v-1'], 112)).toBeNull();
+    expect(await SolicitudesService.validarFechaPorTraslado(adminClient, '2026-12-16', ['v-9'], 126)).toBeNull();
     expect(await SolicitudesService.validarFechaPorTraslado(adminClient, '2026-12-16', [], 126)).toBeNull();
+  });
+
+  it('should_use_two_days_between_branches_of_the_same_zone', async () => {
+    admin.results.sucursal = [fila(ZONAS_SUCURSAL)];
+    const error = await SolicitudesService.errorPlazoDesdeOrigenes(adminClient, '2026-12-16', [410], 101);
+    expect(error).toContain('dentro de la zona Centro: 2 días hábiles');
+  });
+
+  it('should_report_error_when_branch_zones_cannot_be_read', async () => {
+    admin.results.sucursal = [errorResult('boom')];
+    expect(await SolicitudesService.errorPlazoDesdeOrigenes(adminClient, '2026-12-16', [410], 101)).toBeTruthy();
   });
 
   it('should_not_create_request_when_date_is_shorter_than_transfer', async () => {
     admin.results.solicitud_vehiculo = [fila([])];
     admin.results.vehiculo = [fila([{ id: 'v-2', ubicacion: 410 }]), fila([{ id: 'v-2', ubicacion: 410 }])];
+    admin.results.sucursal = [fila(ZONAS_SUCURSAL)];
 
     const res = await SolicitudesService.createSolicitud(
       { sucursal: 126, sucursal_destino: 126, tipo_solicitud: 'venta', fecha_limite: '2026-12-17' },
@@ -2601,13 +2624,14 @@ describe('SolicitudesService: tiempos de traslado', () => {
     );
 
     expect(res.success).toBe(false);
-    expect(res.error).toContain('Torquemada → Talca');
+    expect(res.error).toContain('Centro → Sur');
     expect(admin.callsTo('solicitud').some((c) => c[0] === 'insert')).toBe(false);
   });
 
   it('should_not_approve_when_date_is_shorter_than_transfer', async () => {
     admin.results.solicitud = [fila(minimo({ estado: 'pendiente_aprobacion', sucursal: 126, sucursal_destino: 126 }))];
     admin.results.solicitud_vehiculo = [fila([{ vehiculo_id: 'v-2', sucursal_origen: 410 }])];
+    admin.results.sucursal = [fila(ZONAS_SUCURSAL)];
 
     const res = await SolicitudesService.aprobarSolicitud('s-1', USUARIO_ID, '2026-12-18');
 

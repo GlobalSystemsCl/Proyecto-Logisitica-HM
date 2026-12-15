@@ -1,122 +1,64 @@
 import { formatFecha } from '@/lib/fechas';
 
 /**
- * Tiempos de traslado entre puntos (definidos por el cliente el 2026-12-04).
- * Fijan la fecha mínima de entrega que pueden proponer el ejecutivo al crear
- * una solicitud y el jefe de local al aprobarla: hoy + el máximo de días
- * hábiles de la ruta. Con varios vehículos manda el más lejano (la ruta con
- * más días). Funciones puras.
+ * Tiempos de traslado por zona (definidos por el cliente el 2026-12-15). Fijan
+ * la fecha mínima de entrega que pueden proponer el ejecutivo al crear una
+ * solicitud y el jefe de local al aprobarla: hoy + los días hábiles entre la
+ * zona de origen del vehículo y la del destino. Con varios vehículos manda el
+ * más lejano. Cada sucursal toma los tiempos de su zona (`sucursal.zona_id`):
+ * una sucursal nueva en una zona queda con sus tiempos. Funciones puras.
  */
 
-export type PuntoTraslado =
-  | 'TORQUEMADA'
-  | 'LONQUEN'
-  | 'SAN_ANTONIO'
-  | 'V_REGION'
-  | 'SANTIAGO'
-  | 'TALCA'
-  | 'LINARES'
-  | 'ANTOFAGASTA';
+/** Ids de `public.zona`. */
+export const ZONA = { NORTE: 1, CENTRO: 2, SANTIAGO: 3, SUR: 4 } as const;
 
-export const NOMBRE_PUNTO: Record<PuntoTraslado, string> = {
-  TORQUEMADA: 'Torquemada',
-  LONQUEN: 'Lonquén',
-  SAN_ANTONIO: 'San Antonio',
-  V_REGION: 'V Región',
-  SANTIAGO: 'Santiago',
-  TALCA: 'Talca',
-  LINARES: 'Linares',
-  ANTOFAGASTA: 'Antofagasta',
+const NOMBRE_ZONA: Record<number, string> = {
+  [ZONA.NORTE]: 'Norte',
+  [ZONA.CENTRO]: 'Centro',
+  [ZONA.SANTIAGO]: 'Santiago',
+  [ZONA.SUR]: 'Sur',
 };
 
-/**
- * Punto de cada sucursal, por su id (`sucursal.id`; el código visible va en
- * el comentario). Una sucursal nueva se agrega aquí; sin punto, no tiene plazo.
- */
-const PUNTO_POR_SUCURSAL: Record<number, PuntoTraslado> = {
-  120: 'TORQUEMADA', // 120A Torquemada venta
-  410: 'TORQUEMADA', // 120B Torquemada acopio
-  119: 'LONQUEN', // 119A Lonquén venta
-  409: 'LONQUEN', // 119B Lonquén acopio
-  111: 'SAN_ANTONIO',
-  101: 'V_REGION',
-  102: 'V_REGION',
-  104: 'V_REGION',
-  105: 'V_REGION',
-  106: 'V_REGION',
-  115: 'V_REGION',
-  117: 'V_REGION',
-  118: 'V_REGION',
-  124: 'V_REGION',
-  135: 'V_REGION',
-  136: 'V_REGION',
-  112: 'SANTIAGO',
-  113: 'SANTIAGO',
-  121: 'SANTIAGO',
-  122: 'SANTIAGO',
-  129: 'SANTIAGO',
-  130: 'SANTIAGO',
-  133: 'SANTIAGO',
-  137: 'SANTIAGO',
-  140: 'SANTIAGO',
-  143: 'SANTIAGO',
-  144: 'SANTIAGO',
-  145: 'SANTIAGO',
-  126: 'TALCA',
-  142: 'TALCA',
-  139: 'LINARES',
-  109: 'ANTOFAGASTA',
-  123: 'ANTOFAGASTA',
-};
+/** Entre sucursales distintas de una misma zona. */
+export const DIAS_MISMA_ZONA = 2;
 
-export interface PlazoRuta {
-  minDias: number;
-  maxDias: number;
-  nota?: string;
+/** Días hábiles entre zonas distintas; valen en los dos sentidos. */
+const DIAS_ENTRE_ZONAS: Array<[number, number, number]> = [
+  [ZONA.NORTE, ZONA.CENTRO, 10],
+  [ZONA.NORTE, ZONA.SANTIAGO, 10],
+  [ZONA.NORTE, ZONA.SUR, 10],
+  [ZONA.CENTRO, ZONA.SANTIAGO, 5],
+  [ZONA.CENTRO, ZONA.SUR, 7],
+  [ZONA.SANTIAGO, ZONA.SUR, 5],
+];
+
+/** Zona de cada sucursal: `{ [sucursal.id]: sucursal.zona_id }`. */
+export type ZonasPorSucursal = Record<number, number | null | undefined>;
+
+/** Arma el mapa sucursal → zona desde una lista de sucursales. */
+export function zonasPorSucursal(sucursales: Array<{ id: number; zona_id?: number | null }>): ZonasPorSucursal {
+  return Object.fromEntries(sucursales.map((s) => [s.id, s.zona_id ?? null]));
 }
 
-const CONSOLIDACION = 'consolidación de carga';
-
-/** Rutas con plazo, en días hábiles ("24 a 48 hrs" = 1 a 2 días). Van en un solo sentido. */
-const PLAZOS: Partial<Record<`${PuntoTraslado}>${PuntoTraslado}`, PlazoRuta>> = {
-  'TORQUEMADA>V_REGION': { minDias: 1, maxDias: 2 },
-  'TORQUEMADA>LONQUEN': { minDias: 5, maxDias: 7 },
-  'TORQUEMADA>SAN_ANTONIO': { minDias: 5, maxDias: 7 },
-  'LONQUEN>SANTIAGO': { minDias: 1, maxDias: 2 },
-  'LONQUEN>TORQUEMADA': { minDias: 5, maxDias: 7 },
-  'LONQUEN>SAN_ANTONIO': { minDias: 5, maxDias: 7 },
-  'SAN_ANTONIO>LONQUEN': { minDias: 5, maxDias: 7 },
-  'SAN_ANTONIO>TORQUEMADA': { minDias: 5, maxDias: 7 },
-  'TORQUEMADA>TALCA': { minDias: 5, maxDias: 7, nota: CONSOLIDACION },
-  'TORQUEMADA>LINARES': { minDias: 5, maxDias: 7, nota: CONSOLIDACION },
-  'SANTIAGO>TALCA': { minDias: 5, maxDias: 7, nota: CONSOLIDACION },
-  'SANTIAGO>LINARES': { minDias: 5, maxDias: 7, nota: CONSOLIDACION },
-  'SANTIAGO>ANTOFAGASTA': { minDias: 10, maxDias: 10 },
-  'ANTOFAGASTA>SANTIAGO': { minDias: 10, maxDias: 10 },
-  // Confirmado el 2026-12-15 (poco frecuente).
-  'TALCA>ANTOFAGASTA': { minDias: 10, maxDias: 10 },
-  'ANTOFAGASTA>TALCA': { minDias: 10, maxDias: 10 },
-};
-
-export function puntoDeSucursal(sucursalId: number | null | undefined): PuntoTraslado | null {
-  if (sucursalId == null) return null;
-  return PUNTO_POR_SUCURSAL[sucursalId] ?? null;
+export function nombreZona(zonaId: number): string {
+  return NOMBRE_ZONA[zonaId] ?? `Zona ${zonaId}`;
 }
 
-/** Plazo de la ruta entre dos sucursales; null si es la misma sucursal o la ruta no tiene plazo definido. */
-export function plazoEntreSucursales(origenId: number | null | undefined, destinoId: number | null | undefined): PlazoRuta | null {
-  if (origenId == null || destinoId == null || origenId === destinoId) return null;
-  const origen = puntoDeSucursal(origenId);
-  const destino = puntoDeSucursal(destinoId);
-  if (!origen || !destino) return null;
-  return PLAZOS[`${origen}>${destino}`] ?? null;
+/** Días hábiles entre dos zonas; null si alguna falta o el par no tiene tiempo definido. */
+export function diasEntreZonas(origen: number | null | undefined, destino: number | null | undefined): number | null {
+  if (origen == null || destino == null) return null;
+  if (origen === destino) return DIAS_MISMA_ZONA;
+  const par = DIAS_ENTRE_ZONAS.find(([a, b]) => (a === origen && b === destino) || (a === destino && b === origen));
+  return par ? par[2] : null;
 }
 
-/** "Torquemada → Talca: 5 a 7 días hábiles (consolidación de carga)". */
-export function textoPlazo(origenId: number, destinoId: number, plazo: PlazoRuta): string {
-  const ruta = `${NOMBRE_PUNTO[puntoDeSucursal(origenId)!]} → ${NOMBRE_PUNTO[puntoDeSucursal(destinoId)!]}`;
-  const dias = plazo.minDias === plazo.maxDias ? `${plazo.maxDias}` : `${plazo.minDias} a ${plazo.maxDias}`;
-  return `${ruta}: ${dias} días hábiles${plazo.nota ? ` (${plazo.nota})` : ''}`;
+/** "Norte → Centro: 10 días hábiles" o "dentro de la zona Centro: 2 días hábiles". */
+export function textoPlazo(zonaOrigen: number, zonaDestino: number, dias: number): string {
+  const ruta =
+    zonaOrigen === zonaDestino
+      ? `dentro de la zona ${nombreZona(zonaOrigen)}`
+      : `${nombreZona(zonaOrigen)} → ${nombreZona(zonaDestino)}`;
+  return `${ruta}: ${dias} días hábiles`;
 }
 
 /** Suma días hábiles (lunes a viernes; no considera feriados) a una fecha "YYYY-MM-DD". */
@@ -132,7 +74,7 @@ export function sumarDiasHabiles(fecha: string, dias: number): string {
 }
 
 export interface FechaMinimaEntrega {
-  /** "YYYY-MM-DD": hoy + el máximo de días hábiles de la ruta más larga. */
+  /** "YYYY-MM-DD": hoy + los días hábiles de la ruta más larga. */
   fecha: string;
   /** Ruta que manda (la del vehículo más lejano), para explicarla. */
   detalle: string;
@@ -140,22 +82,27 @@ export interface FechaMinimaEntrega {
 
 /**
  * Fecha mínima de entrega de una solicitud: entre las sucursales de origen de
- * sus vehículos, la ruta hacia el destino con más días hábiles. Null si
- * ninguna ruta tiene plazo (misma sucursal o ruta sin definir): entonces el
- * mínimo es hoy.
+ * sus vehículos, la de más días hábiles hasta el destino. Un vehículo que ya
+ * está en el destino no suma. Null si ninguno tiene tiempo (entonces el mínimo es hoy).
  */
 export function fechaMinimaEntrega(
   origenes: Array<number | null | undefined>,
   destinoId: number | null | undefined,
+  zonas: ZonasPorSucursal,
   hoy: string
 ): FechaMinimaEntrega | null {
-  let peor: { origen: number; plazo: PlazoRuta } | null = null;
+  if (destinoId == null) return null;
+  const zonaDestino = zonas[destinoId];
+  if (zonaDestino == null) return null;
+  let peor: { zona: number; dias: number } | null = null;
   for (const origen of new Set(origenes)) {
-    const plazo = plazoEntreSucursales(origen, destinoId);
-    if (plazo && origen != null && (!peor || plazo.maxDias > peor.plazo.maxDias)) peor = { origen, plazo };
+    if (origen == null || origen === destinoId) continue;
+    const zona = zonas[origen];
+    const dias = diasEntreZonas(zona, zonaDestino);
+    if (zona != null && dias != null && (!peor || dias > peor.dias)) peor = { zona, dias };
   }
-  if (!peor || destinoId == null) return null;
-  return { fecha: sumarDiasHabiles(hoy, peor.plazo.maxDias), detalle: textoPlazo(peor.origen, destinoId, peor.plazo) };
+  if (!peor) return null;
+  return { fecha: sumarDiasHabiles(hoy, peor.dias), detalle: textoPlazo(peor.zona, zonaDestino, peor.dias) };
 }
 
 /** Error si la fecha propuesta es anterior a la mínima por traslado; null si cumple. */

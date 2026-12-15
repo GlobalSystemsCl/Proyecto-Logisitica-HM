@@ -13,7 +13,7 @@ import { UserRole } from '@/types/auth.types';
 import { DisponibilidadVehiculo } from '@/types/sucursal.types';
 import { OrganizacionService } from '@/services/organizacion.service';
 import { esFechaAnteriorAHoy, hoyISO } from '@/lib/fechas';
-import { errorFechaMinimaEntrega, fechaMinimaEntrega } from '@/lib/tiemposTraslado';
+import { errorFechaMinimaEntrega, fechaMinimaEntrega, zonasPorSucursal } from '@/lib/tiemposTraslado';
 import { mensajeErrorUsuario } from '@/lib/errores';
 import { obtenerTodasLasFilas, type ConsultaPaginable } from '@/lib/paginacion';
 import { sumarDias } from '@/lib/calendario';
@@ -1377,12 +1377,12 @@ export class SolicitudesService {
         .eq('solicitud_id', id);
       if (svError) return { success: false, error: mensajeErrorUsuario(svError, 'No se pudieron leer los vehículos de la solicitud.') };
       if (!actual.sin_traslado) {
-        const minima = fechaMinimaEntrega(
+        const errorPlazo = await SolicitudesService.errorPlazoDesdeOrigenes(
+          admin,
+          fechaEntrega,
           ((filasSv ?? []) as Array<{ sucursal_origen: number | null }>).map((f) => f.sucursal_origen),
-          actual.sucursal_destino ?? actual.sucursal,
-          hoyISO()
+          actual.sucursal_destino ?? actual.sucursal
         );
-        const errorPlazo = errorFechaMinimaEntrega(fechaEntrega, minima);
         if (errorPlazo) return { success: false, error: errorPlazo };
       }
       const errorUbicacion = await SolicitudesService.validarVehiculosConUbicacion(
@@ -1908,7 +1908,23 @@ export class SolicitudesService {
     const { data, error } = await admin.from('vehiculo').select('id, ubicacion').in('id', vehiculoIds);
     if (error) return mensajeErrorUsuario(error, 'No se pudo verificar dónde están los vehículos.');
     const origenes = ((data ?? []) as Array<{ ubicacion: number | null }>).map((v) => v.ubicacion);
-    return errorFechaMinimaEntrega(fecha, fechaMinimaEntrega(origenes, destino, hoyISO()));
+    return SolicitudesService.errorPlazoDesdeOrigenes(admin, fecha, origenes, destino);
+  }
+
+  /** Lee la zona de las sucursales de origen y destino y valida la fecha contra el tiempo de traslado. */
+  static async errorPlazoDesdeOrigenes(
+    admin: SupabaseClient,
+    fecha: string,
+    origenes: Array<number | null>,
+    destino: number | null
+  ): Promise<string | null> {
+    // Sin vehículos fuera del destino no hay traslado: no se consulta nada.
+    if (destino == null || !origenes.some((o) => o != null && o !== destino)) return null;
+    const ids = [...new Set([...origenes, destino].filter((id): id is number => id != null))];
+    const { data, error } = await admin.from('sucursal').select('id, zona_id').in('id', ids);
+    if (error) return mensajeErrorUsuario(error, 'No se pudo verificar la zona de las sucursales.');
+    const zonas = zonasPorSucursal((data ?? []) as Array<{ id: number; zona_id: number | null }>);
+    return errorFechaMinimaEntrega(fecha, fechaMinimaEntrega(origenes, destino, zonas, hoyISO()));
   }
 
   static async validarVehiculosConUbicacion(admin: SupabaseClient, vehiculoIds: string[]): Promise<string | null> {

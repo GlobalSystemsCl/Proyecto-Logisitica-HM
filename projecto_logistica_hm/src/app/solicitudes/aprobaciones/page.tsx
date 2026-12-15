@@ -4,6 +4,8 @@ import { OrganizacionService } from '@/services/organizacion.service';
 import { redirect } from 'next/navigation';
 import AprobacionesClient from './AprobacionesClient';
 import { idDesdeParam } from '@/lib/enlaceNotificacion';
+import { SucursalesService } from '@/services/sucursales.service';
+import { zonasPorSucursal } from '@/lib/tiemposTraslado';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,9 +31,10 @@ export default async function AprobacionesPage({
   }
 
   const sucursalesAsignadas = await OrganizacionService.getUserAssignedBranches(profile.id);
-  const [solicitudes, vehiculos] = await Promise.all([
+  const [solicitudes, vehiculos, sucursales] = await Promise.all([
     SolicitudesService.getSolicitudes(),
     SolicitudesService.getVehiculosInventario(),
+    SucursalesService.getSucursales(),
   ]);
 
   const solicitudInicialId = idDesdeParam((await searchParams).solicitud);
@@ -42,6 +45,7 @@ export default async function AprobacionesPage({
       key={solicitudInicialId ?? ''}
       solicitudes={solicitudes}
       vehiculos={vehiculos}
+      zonasSucursales={zonasPorSucursal(sucursales)}
       sucursalesAsignadas={sucursalesAsignadas}
       solicitudInicialId={solicitudInicialId}
       viewer={{
