@@ -82,7 +82,7 @@ export async function crearTrasladosAction(input: CreateTrasladoInput, vehiculoI
   }
 }
 
-/** Despacha con su guía, camión y conductor (obligatorios). */
+/** Despacha con su guía y empresa de transporte (obligatorias), patente y conductor (opcionales). */
 export async function despacharTrasladoAction(trasladoId: string, datos: DatosDespacho) {
   try {
     const profile = await getProfileOrThrow();
@@ -100,6 +100,28 @@ export async function despacharTrasladoAction(trasladoId: string, datos: DatosDe
   } catch (err: unknown) {
     const msg = mensajeErrorUsuario(err, 'Error inesperado');
     return { success: false, error: msg };
+  }
+}
+
+/** Revierte el despacho: el traslado vuelve a pendiente y se anula la guía. */
+export async function revertirDespachoTrasladoAction(trasladoId: string) {
+  try {
+    const profile = await getProfileOrThrow();
+
+    if (!esLogistica(profile)) {
+      return { success: false, error: 'Solo Logística o el Administrador pueden revertir el despacho de un traslado.' };
+    }
+
+    const result = await TrasladoService.revertirDespachoTraslado(trasladoId, profile.id);
+    if (!result.success) return { success: false, error: result.error };
+
+    enSegundoPlano(() =>
+      NotificacionService.notificarTrasladoInterno('traslado_interno_despacho_revertido', trasladoId, profile.id)
+    );
+    revalidarSolicitudes();
+    return { success: true, message: 'Despacho revertido: el traslado volvió a Pendiente.' };
+  } catch (err: unknown) {
+    return { success: false, error: mensajeErrorUsuario(err, 'Error inesperado') };
   }
 }
 

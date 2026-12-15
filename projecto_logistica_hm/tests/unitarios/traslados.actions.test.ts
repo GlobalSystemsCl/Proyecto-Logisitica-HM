@@ -11,6 +11,7 @@ const cancelarTraslado = vi.fn();
 const crearTrasladosEnLote = vi.fn();
 const crearTraslado = vi.fn();
 const despacharTraslado = vi.fn();
+const revertirDespachoTraslado = vi.fn();
 const recibirTraslado = vi.fn();
 const getTrasladosDeSucursal = vi.fn();
 const notificarTrasladoInterno = vi.fn(async () => ({ enviados: 1, fallidos: 0 }));
@@ -41,6 +42,7 @@ vi.mock('@/services/traslado.service', () => ({
     getURLDescarga: (...a: unknown[]) => getURLDescarga(...(a as [])),
     crearTraslado: (...a: unknown[]) => crearTraslado(...a),
     despacharTraslado: (...a: unknown[]) => despacharTraslado(...a),
+    revertirDespachoTraslado: (...a: unknown[]) => revertirDespachoTraslado(...a),
     recibirTraslado: (...a: unknown[]) => recibirTraslado(...a),
     getTrasladosDeSucursal: (id: number) => getTrasladosDeSucursal(id),
   },
@@ -73,6 +75,7 @@ const {
   crearTrasladosAction,
   descargarDocumentoTrasladoAction,
   despacharTrasladoAction,
+  revertirDespachoTrasladoAction,
   getDocumentosTrasladoAction,
   getTrasladosAction,
   getVistasPreviasTrasladoAction,
@@ -262,9 +265,27 @@ describe('avisos de traslados internos', () => {
 
   it('should_notify_dispatch', async () => {
     despacharTraslado.mockResolvedValue({ success: true });
-    await despacharTrasladoAction('t-1', { numeroGuia: 'G-100', transporte: { patente: 'ABCD12', conductorNombre: 'Ana' } });
+    await despacharTrasladoAction('t-1', { numeroGuia: 'G-100', transporte: { transportistaId: 'tr-1', patente: 'ABCD12', conductorNombre: 'Ana' } });
     await tick();
     expect(notificarTrasladoInterno).toHaveBeenCalledWith('traslado_interno_despachado', 't-1', 'u-1');
+  });
+
+  it('should_revert_dispatch_and_notify_when_operator_is_logistica', async () => {
+    revertirDespachoTraslado.mockResolvedValue({ success: true });
+    expect((await revertirDespachoTrasladoAction('t-1')).success).toBe(true);
+    await tick();
+    expect(revertirDespachoTraslado).toHaveBeenCalledWith('t-1', 'u-1');
+    expect(notificarTrasladoInterno).toHaveBeenCalledWith('traslado_interno_despacho_revertido', 't-1', 'u-1');
+  });
+
+  it('should_not_revert_dispatch_when_role_is_not_allowed_nor_notify_when_it_fails', async () => {
+    revertirDespachoTraslado.mockResolvedValue({ success: false, error: 'x' });
+    expect(await revertirDespachoTrasladoAction('t-1')).toEqual({ success: false, error: 'x' });
+    getCurrentUserProfile.mockResolvedValue(perfil({ rol: 'jefe_local' }));
+    expect((await revertirDespachoTrasladoAction('t-1')).error).toContain('Solo Logística');
+    await tick();
+    expect(revertirDespachoTraslado).toHaveBeenCalledTimes(1);
+    expect(notificarTrasladoInterno).not.toHaveBeenCalled();
   });
 
   it('should_notify_reception_with_issues_and_trimmed_note', async () => {

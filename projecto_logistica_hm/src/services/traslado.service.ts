@@ -358,8 +358,8 @@ export class TrasladoService {
 
   /**
    * Despacha: `pendiente` -> `en_transito`. Igual que en las solicitudes, aquí
-   * se indica la guía, el camión y el conductor (2026-12-15), obligatorios. La
-   * función SQL `fn_despachar_traslado_interno` guarda todo en una transacción.
+   * se indica la guía y la empresa de transporte (obligatorias), y la patente y
+   * el conductor (opcionales, 2026-12-15). La función SQL `fn_despachar_traslado_interno` guarda todo en una transacción.
    */
   static async despacharTraslado(
     trasladoId: string,
@@ -377,17 +377,11 @@ export class TrasladoService {
       if (actual.estado !== 'pendiente') {
         return { success: false, error: 'Solo los traslados Pendientes pueden despacharse.' };
       }
-      if (actual.logistica_id !== logisticaId) {
-        const { data: user } = await admin.from('usuario').select('rol').eq('id', logisticaId).maybeSingle();
-        const permitido =
-          user?.rol === 'administrador' ||
-          (user?.rol === 'logistica' && (await TrasladoService.tieneZonaDelTraslado(logisticaId, actual)));
-        if (!permitido) {
-          return {
-            success: false,
-            error: 'Solo la Logística asignada al traslado, la de la zona o el Administrador pueden despacharlo.',
-          };
-        }
+      if (!(await TrasladoService.puedeDespachar(logisticaId, actual))) {
+        return {
+          success: false,
+          error: 'Solo la Logística asignada al traslado, la de la zona o el Administrador pueden despacharlo.',
+        };
       }
 
       const transporte = await TransportistaService.resolverTransporte(datos.transporte);
@@ -417,6 +411,64 @@ export class TrasladoService {
     } catch (err: unknown) {
       const msg = mensajeErrorUsuario(err, 'Error inesperado al despachar el traslado');
       return { success: false, error: msg };
+    }
+  }
+
+  /** Despachar o revertir el despacho: Logística asignada, la de la zona o el administrador. */
+  private static async puedeDespachar(
+    usuarioId: string,
+    traslado: { logistica_id: string; origen_id: number; destino_id: number }
+  ): Promise<boolean> {
+    if (traslado.logistica_id === usuarioId) return true;
+    const { data: user } = await createAdminClient().from('usuario').select('rol').eq('id', usuarioId).maybeSingle();
+    if (user?.rol === 'administrador') return true;
+    return user?.rol === 'logistica' && (await TrasladoService.tieneZonaDelTraslado(usuarioId, traslado));
+  }
+
+  /**
+   * Revierte el despacho: `en_transito` -> `pendiente` (el vehículo no salió o
+   * un dato quedó mal). La función SQL anula la guía y limpia el transporte,
+   * que se vuelven a indicar al despachar; el vehículo sigue reservado.
+   */
+  static async revertirDespachoTraslado(
+    trasladoId: string,
+    usuarioId: string
+  ): Promise<{ success: boolean; error?: string }> {
+    try {
+      const actual = await TrasladoService.getTrasladoById(trasladoId);
+      if (!actual) return { success: false, error: 'Traslado no encontrado.' };
+      if (actual.estado !== 'en_transito') {
+        return { success: false, error: 'Solo se revierte el despacho de un traslado En tránsito.' };
+      }
+      if (!(await TrasladoService.puedeDespachar(usuarioId, actual))) {
+        return {
+          success: false,
+          error: 'Solo la Logística asignada al traslado, la de la zona o el Administrador pueden revertir el despacho.',
+        };
+      }
+
+      const { error } = await createAdminClient().rpc('fn_revertir_despacho_traslado_interno', { p_traslado_id: trasladoId });
+      if (error) return { success: false, error: mensajeErrorUsuario(error, 'No se pudo revertir el despacho.') };
+
+      await SolicitudesService.registrarAuditoria(
+        usuarioId,
+        'traslado_interno',
+        trasladoId,
+        'despacho_revertido',
+        {
+          estado: 'en_transito',
+          fecha_despacho: actual.fecha_despacho,
+          numero_guia: actual.vehiculos[0]?.numero_guia ?? null,
+          transportista_id: actual.transportista?.id ?? null,
+          patente_camion: actual.patente_camion,
+          conductor_nombre: actual.conductor_nombre,
+        },
+        { estado: 'pendiente', fecha_despacho: null }
+      );
+
+      return { success: true };
+    } catch (err: unknown) {
+      return { success: false, error: mensajeErrorUsuario(err, 'Error inesperado al revertir el despacho') };
     }
   }
 

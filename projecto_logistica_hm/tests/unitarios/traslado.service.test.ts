@@ -248,7 +248,7 @@ describe('TrasladoService', () => {
   });
 
   describe('despacharTraslado', () => {
-    const datos = { numeroGuia: '  GD 77 ', transporte: { patente: 'abcd-12', conductorNombre: 'Ana Soto' } };
+    const datos = { numeroGuia: '  GD 77 ', transporte: { transportistaId: 'tr-1', patente: 'abcd-12', conductorNombre: 'Ana Soto' } };
     const camion = () => fila({ conductor_nombre: 'Pedro', activo: true, transportista_id: 'tr-1', empresa: { activo: true } });
 
     it('should_save_guide_and_transport_in_one_transaction_and_audit', async () => {
@@ -283,15 +283,25 @@ describe('TrasladoService', () => {
       zona.mockRestore();
     });
 
-    it('should_reject_without_guide_transport_or_driver', async () => {
-      admin.results.traslado_interno = [fila(filaTraslado()), fila(filaTraslado())];
-      admin.results.camion = [fila({ conductor_nombre: null, activo: true, transportista_id: 'tr-1', empresa: { activo: true } })];
+    it('should_dispatch_with_company_only_when_plate_and_driver_are_empty', async () => {
+      admin.results.traslado_interno = [fila(filaTraslado())];
+      admin.results.transportista = [fila({ id: 'tr-1', activo: true })];
+      admin.rpc.mockResolvedValueOnce({ data: '2026-12-15T12:00:00Z', error: null });
+      vi.spyOn(SolicitudesService, 'registrarAuditoria').mockResolvedValue(undefined);
+
+      const transporte = { transportistaId: 'tr-1', patente: '', conductorNombre: '' };
+      expect(await TrasladoService.despacharTraslado('t-1', 'log-1', { numeroGuia: 'GD 77', transporte })).toEqual({ success: true });
+      expect(admin.rpc).toHaveBeenCalledWith(
+        'fn_despachar_traslado_interno',
+        expect.objectContaining({ p_transportista_id: 'tr-1', p_patente: null, p_conductor: null })
+      );
+    });
+
+    it('should_reject_without_guide_or_company', async () => {
+      admin.results.traslado_interno = [fila(filaTraslado())];
 
       expect((await TrasladoService.despacharTraslado('t-1', 'log-1', { ...datos, numeroGuia: ' ' })).error).toContain('Indica el número de guía');
-      expect((await TrasladoService.despacharTraslado('t-1', 'log-1', { ...datos, transporte: null })).error).toContain('Indica la patente');
-      expect(
-        (await TrasladoService.despacharTraslado('t-1', 'log-1', { ...datos, transporte: { patente: 'ABCD12', conductorNombre: null } })).error
-      ).toContain('conductor');
+      expect((await TrasladoService.despacharTraslado('t-1', 'log-1', { ...datos, transporte: null })).error).toContain('empresa de transporte');
       expect(admin.rpc).not.toHaveBeenCalled();
     });
 
@@ -305,6 +315,40 @@ describe('TrasladoService', () => {
         success: false,
         error: 'Solo los traslados pendientes pueden despacharse.',
       });
+      expect(auditoria).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('revertirDespachoTraslado', () => {
+    const enTransito = () => fila(filaTraslado({ estado: 'en_transito', patente_camion: 'ABCD12' }));
+
+    it('should_return_to_pending_and_audit_previous_data_when_in_transit', async () => {
+      admin.results.traslado_interno = [enTransito()];
+      admin.rpc.mockResolvedValueOnce({ data: null, error: null });
+      const auditoria = vi.spyOn(SolicitudesService, 'registrarAuditoria').mockResolvedValue(undefined);
+
+      expect(await TrasladoService.revertirDespachoTraslado('t-1', 'log-1')).toEqual({ success: true });
+      expect(admin.rpc).toHaveBeenCalledWith('fn_revertir_despacho_traslado_interno', { p_traslado_id: 't-1' });
+      expect(auditoria.mock.calls[0].slice(1, 4)).toEqual(['traslado_interno', 't-1', 'despacho_revertido']);
+      expect(auditoria.mock.calls[0][4]).toMatchObject({ estado: 'en_transito', patente_camion: 'ABCD12' });
+    });
+
+    it('should_reject_when_missing_not_in_transit_or_without_permission', async () => {
+      admin.results.traslado_interno = [fila(null), fila(filaTraslado()), enTransito()];
+      admin.results.usuario = [fila({ rol: 'jefe_local' })];
+
+      expect((await TrasladoService.revertirDespachoTraslado('t-1', 'log-1')).error).toBe('Traslado no encontrado.');
+      expect((await TrasladoService.revertirDespachoTraslado('t-1', 'log-1')).error).toContain('En tránsito');
+      expect((await TrasladoService.revertirDespachoTraslado('t-1', 'jl-1')).error).toContain('pueden revertir');
+      expect(admin.rpc).not.toHaveBeenCalled();
+    });
+
+    it('should_return_error_without_auditing_when_database_rejects', async () => {
+      admin.results.traslado_interno = [enTransito()];
+      admin.rpc.mockResolvedValueOnce({ data: null, error: { code: 'P0001', message: 'Solo se revierte el despacho de un traslado en tránsito.' } });
+      const auditoria = vi.spyOn(SolicitudesService, 'registrarAuditoria').mockResolvedValue(undefined);
+
+      expect((await TrasladoService.revertirDespachoTraslado('t-1', 'log-1')).success).toBe(false);
       expect(auditoria).not.toHaveBeenCalled();
     });
   });

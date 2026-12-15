@@ -1,7 +1,7 @@
 import { formatearPatente, normalizarPatente, validarPatente } from '@/lib/patente';
 import { formatearRut } from '@/lib/rut';
 import { plano } from '@/lib/busqueda';
-import type { Camion, EmpresaTransporte, TransportistaResumen } from '@/types/transportista.types';
+import type { AsignacionTransporte, Camion, EmpresaTransporte, TransportistaResumen } from '@/types/transportista.types';
 
 /**
  * Búsqueda de empresas de transporte (R10): por nombre de la empresa, RUT
@@ -78,21 +78,34 @@ export function coincideTransporte(
 }
 
 /**
- * Error del formulario de transporte antes de enviarlo, o null si está
- * completo: patente registrada (activa) y conductor indicado.
+ * Error del formulario de transporte antes de enviarlo, o null si sirve: la
+ * empresa es obligatoria; la patente es opcional, pero si se escribe debe ser
+ * de un camión registrado (activo) de esa empresa; el conductor es opcional.
  */
-export function errorAsignacionTransporte(
-  empresas: EmpresaTransporte[],
-  valor: { patente: string; conductorNombre: string | null } | null
-): string | null {
-  if (!valor?.patente.trim()) return 'Indica la patente del camión.';
-  if (!buscarCamion(empresas, valor.patente)) {
-    // Lo escrito no es una patente (se buscó por empresa o RUT): falta elegir el camión.
-    if (validarPatente(valor.patente)) return 'Elige el camión de la lista: búscalo por patente, empresa o RUT.';
-    return 'La patente no está registrada: regístrala con su empresa antes de continuar.';
+export function errorAsignacionTransporte(empresas: EmpresaTransporte[], valor: AsignacionTransporte | null): string | null {
+  const empresa = empresas.find((e) => e.id === valor?.transportistaId);
+  if (!valor || !empresa) return 'Elige la empresa de transporte.';
+  if (!valor.patente?.trim()) return null;
+  const errorPatente = validarPatente(valor.patente);
+  if (errorPatente) return errorPatente;
+  if (!buscarCamion([empresa], valor.patente)) {
+    return `La patente no está registrada en ${empresa.nombre}: regístrala o deja el campo vacío.`;
   }
-  if (!valor.conductorNombre?.trim()) return 'Indica el nombre del conductor del camión.';
   return null;
+}
+
+/**
+ * Conductor que queda al elegir o cambiar el camión: se propone el habitual
+ * del camión nuevo, sin pisar uno que el usuario haya elegido a mano.
+ */
+export function conductorAlCambiarCamion(
+  empresa: EmpresaTransporte,
+  actual: { patente: string | null; conductorNombre: string | null },
+  patenteNueva: string
+): string | null {
+  const habitual = (patente: string | null) => buscarCamion([empresa], patente ?? '')?.camion.conductor_nombre || null;
+  const elegido = actual.conductorNombre?.trim() && actual.conductorNombre !== habitual(actual.patente) ? actual.conductorNombre : null;
+  return elegido ?? habitual(patenteNueva);
 }
 
 /**

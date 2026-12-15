@@ -31,20 +31,22 @@ export interface EmpresaTransporte extends Transportista {
 }
 
 /**
- * R10: lo que Logística indica al despachar una solicitud o un traslado
- * interno: la patente del camión y el conductor de ese viaje. La empresa sale del camión.
+ * R10: transporte que Logística indica al despachar una solicitud o un
+ * traslado interno. Solo la empresa es obligatoria (2026-12-15).
  */
 export interface AsignacionTransporte {
-  patente: string;
-  /** Si viene vacío se usa el transportista habitual del camión. */
+  transportistaId: string;
+  /** Camión de esa empresa (opcional). */
+  patente: string | null;
+  /** Conductor del viaje (opcional). */
   conductorNombre: string | null;
 }
 
 /** Datos de transporte guardados en la solicitud o el traslado. */
 export interface DatosTransporte {
   transportista_id: string;
-  patente_camion: string;
-  conductor_nombre: string;
+  patente_camion: string | null;
+  conductor_nombre: string | null;
 }
 
 /** Lo que se indica al despachar una solicitud o un traslado interno: se guarda en `guia_despacho`. */

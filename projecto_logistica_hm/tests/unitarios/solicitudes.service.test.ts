@@ -2132,7 +2132,7 @@ describe('SolicitudesService.despacharSolicitud', () => {
     vi.restoreAllMocks();
   });
 
-  const datos = { numeroGuia: ' GD  1 ', transporte: { patente: 'abcd-12', conductorNombre: 'Ana Soto' } };
+  const datos = { numeroGuia: ' GD  1 ', transporte: { transportistaId: 'tr-1', patente: 'abcd-12', conductorNombre: 'Ana Soto' } };
   const camion = () => fila({ conductor_nombre: 'Pedro', activo: true, transportista_id: 'tr-1', empresa: { activo: true } });
 
   it('should_save_guide_and_transport_in_one_transaction_and_audit', async () => {
@@ -2153,6 +2153,20 @@ describe('SolicitudesService.despacharSolicitud', () => {
     expect(auditoria.mock.calls[0][5]).toMatchObject({ estado: 'en_transito', numero_guia: 'GD 1', patente_camion: 'ABCD12' });
   });
 
+  it('should_dispatch_with_company_only_when_plate_and_driver_are_empty', async () => {
+    admin.results.solicitud = [fila(minimo({ estado: 'calendarizada' }))];
+    admin.results.transportista = [fila({ id: 'tr-1', activo: true })];
+    admin.rpc.mockResolvedValueOnce({ data: '2026-12-16T12:00:00Z', error: null });
+    spyRegistrarAuditoria();
+
+    const transporte = { transportistaId: 'tr-1', patente: null, conductorNombre: null };
+    expect(await SolicitudesService.despacharSolicitud('s-1', USUARIO_ID, { numeroGuia: 'GD 1', transporte })).toEqual({ success: true });
+    expect(admin.rpc).toHaveBeenCalledWith(
+      'fn_despachar_solicitud',
+      expect.objectContaining({ p_transportista_id: 'tr-1', p_patente: null, p_conductor: null })
+    );
+  });
+
   it('should_reject_when_request_is_missing_or_not_scheduled', async () => {
     admin.results.solicitud = [{ data: null, error: null }, fila(minimo({ estado: 'priorizada' }))];
     expect((await SolicitudesService.despacharSolicitud('s-1', USUARIO_ID, datos)).error).toBe('Solicitud no encontrada.');
@@ -2162,18 +2176,14 @@ describe('SolicitudesService.despacharSolicitud', () => {
     expect(admin.rpc).not.toHaveBeenCalled();
   });
 
-  it('should_reject_without_guide_transport_driver_or_registered_plate', async () => {
+  it('should_reject_without_guide_company_or_registered_plate', async () => {
     const despachar = (d: Partial<typeof datos> | { transporte: null }) =>
       SolicitudesService.despacharSolicitud('s-1', USUARIO_ID, { ...datos, ...d });
-    admin.results.solicitud = Array.from({ length: 3 }, () => fila(minimo({ estado: 'calendarizada' })));
-    admin.results.camion = [
-      fila({ conductor_nombre: null, activo: true, transportista_id: 'tr-1', empresa: { activo: true } }),
-      fila(null),
-    ];
+    admin.results.solicitud = Array.from({ length: 2 }, () => fila(minimo({ estado: 'calendarizada' })));
+    admin.results.camion = [fila(null)];
 
     expect((await despachar({ numeroGuia: ' ' })).error).toContain('Indica el número de guía');
-    expect((await despachar({ transporte: null })).error).toContain('Indica la patente');
-    expect((await despachar({ transporte: { patente: 'ABCD12', conductorNombre: '' } })).error).toContain('conductor');
+    expect((await despachar({ transporte: null })).error).toContain('empresa de transporte');
     expect((await despachar({})).error).toContain('no está registrada');
     expect(admin.rpc).not.toHaveBeenCalled();
   });

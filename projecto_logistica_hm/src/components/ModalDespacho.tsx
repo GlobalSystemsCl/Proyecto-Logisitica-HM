@@ -21,9 +21,9 @@ interface Props {
 
 /**
  * Despachar una solicitud o un traslado interno: recién al salir se sabe en
- * qué guía y camión va
- * (2026-12-15). Pide, en orden, el número de guía, la empresa de transporte
- * (por nombre o RUT), la patente y el conductor. Todo es obligatorio.
+ * qué guía y camión va (2026-12-15). Pide, en orden, el número de guía y la
+ * empresa de transporte (por nombre o RUT), obligatorios, y la patente y el
+ * conductor, opcionales.
  */
 export default function ModalDespacho({ titulo, vehiculos, empresas, onEmpresasCambiadas, onCancelar, onConfirmar }: Props) {
   const [guia, setGuia] = useState('');

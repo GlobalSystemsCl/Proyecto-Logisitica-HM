@@ -29,9 +29,8 @@ export function validarConductor(nombre: string | null | undefined): string | nu
     : null;
 }
 
-export const MENSAJE_TRANSPORTISTA_REQUERIDO = 'Indica el transportista del traslado.';
-export const MENSAJE_TRANSPORTISTA_INVALIDO = 'El transportista no existe o está inactivo.';
-export const MENSAJE_TRANSPORTE_REQUERIDO = 'Indica la patente del camión y su conductor.';
+export const MENSAJE_TRANSPORTISTA_REQUERIDO = 'Elige la empresa de transporte.';
+export const MENSAJE_TRANSPORTISTA_INVALIDO = 'La empresa de transporte no existe o está inactiva.';
 
 /**
  * Catálogo de transportistas (pedido del cliente, 2026-10-19): Logística
@@ -204,30 +203,36 @@ export class TransportistaService {
   }
 
   /**
-   * R10: convierte lo que indica Logística al despachar (patente y
-   * conductor) en los datos a guardar. El camión y su empresa deben estar
-   * registrados y activos; el transportista, si no se indica, es el habitual
-   * del camión, y es obligatorio.
+   * R10: convierte lo que indica Logística al despachar en los datos a
+   * guardar. La empresa es obligatoria y debe estar activa; la patente y el
+   * conductor son opcionales, pero la patente indicada debe ser de un camión
+   * registrado y activo de esa empresa.
    */
   static async resolverTransporte(
     asignacion: AsignacionTransporte | null | undefined
   ): Promise<{ ok: true; datos: DatosTransporte } | { ok: false; error: string }> {
-    if (!asignacion) return { ok: false, error: MENSAJE_TRANSPORTE_REQUERIDO };
-    const errorPatente = validarPatente(asignacion.patente);
-    if (errorPatente) return { ok: false, error: errorPatente };
+    if (!asignacion?.transportistaId) return { ok: false, error: MENSAJE_TRANSPORTISTA_REQUERIDO };
     const errorConductor = validarConductor(asignacion.conductorNombre);
     if (errorConductor) return { ok: false, error: errorConductor };
 
-    const patente = normalizarPatente(asignacion.patente);
+    const conductor = limpiarConductor(asignacion.conductorNombre);
     try {
+      if (!asignacion.patente?.trim()) {
+        const errorEmpresa = await TransportistaService.validarAsignable(asignacion.transportistaId);
+        if (errorEmpresa) return { ok: false, error: errorEmpresa };
+        return { ok: true, datos: { transportista_id: asignacion.transportistaId, patente_camion: null, conductor_nombre: conductor } };
+      }
+      const errorPatente = validarPatente(asignacion.patente);
+      if (errorPatente) return { ok: false, error: errorPatente };
+      const patente = normalizarPatente(asignacion.patente);
       const { data, error } = await createAdminClient()
         .from('camion')
-        .select('id, patente, conductor_nombre, activo, transportista_id, empresa:transportista_id(id, activo)')
+        .select('id, patente, activo, transportista_id, empresa:transportista_id(id, activo)')
         .eq('patente', patente)
         .maybeSingle();
       if (error) return { ok: false, error: mensajeErrorUsuario(error, 'No se pudo verificar el camión.') };
       const camion = data as
-        | { conductor_nombre: string | null; activo: boolean; transportista_id: string; empresa: { activo: boolean } | null }
+        | { activo: boolean; transportista_id: string; empresa: { activo: boolean } | null }
         | null;
       if (!camion) {
         return { ok: false, error: `La patente ${formatearPatente(patente)} no está registrada. Regístrala con su empresa de transporte.` };
@@ -235,8 +240,9 @@ export class TransportistaService {
       if (!camion.activo || camion.empresa?.activo === false) {
         return { ok: false, error: `El camión ${formatearPatente(patente)} o su empresa están desactivados.` };
       }
-      const conductor = limpiarConductor(asignacion.conductorNombre) ?? camion.conductor_nombre;
-      if (!conductor) return { ok: false, error: 'Indica el nombre del conductor del camión.' };
+      if (camion.transportista_id !== asignacion.transportistaId) {
+        return { ok: false, error: `El camión ${formatearPatente(patente)} pertenece a otra empresa de transporte.` };
+      }
       return { ok: true, datos: { transportista_id: camion.transportista_id, patente_camion: patente, conductor_nombre: conductor } };
     } catch (err: unknown) {
       return { ok: false, error: mensajeErrorUsuario(err, 'Error inesperado al verificar el camión.') };

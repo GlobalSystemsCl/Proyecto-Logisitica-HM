@@ -7,6 +7,7 @@ import {
   coincideEmpresa,
   coincideTransporte,
   empresasParaProgramar,
+  conductorAlCambiarCamion,
   errorAsignacionTransporte,
   filtrarEmpresas,
   textoTransporte,
@@ -114,22 +115,49 @@ describe('coincideTransporte', () => {
 });
 
 describe('errorAsignacionTransporte', () => {
-  it('should_require_registered_plate_and_driver', () => {
-    expect(errorAsignacionTransporte([empresa()], null)).toBe('Indica la patente del camión.');
-    expect(errorAsignacionTransporte([empresa()], { patente: 'ZZZZ99', conductorNombre: 'Ana' })).toContain('no está registrada');
-    expect(errorAsignacionTransporte([empresa()], { patente: 'ABCD-12', conductorNombre: ' ' })).toBe(
-      'Indica el nombre del conductor del camión.'
-    );
+  const valor = (o: { patente?: string | null; conductorNombre?: string | null; transportistaId?: string } = {}) => ({
+    transportistaId: 'e-1',
+    patente: null,
+    conductorNombre: null,
+    ...o,
   });
 
-  it('should_return_null_when_assignment_is_complete', () => {
-    expect(errorAsignacionTransporte([empresa()], { patente: 'abcd12', conductorNombre: 'Pedro' })).toBeNull();
+  it('should_require_a_listed_company', () => {
+    expect(errorAsignacionTransporte([empresa()], null)).toBe('Elige la empresa de transporte.');
+    expect(errorAsignacionTransporte([empresa()], valor({ transportistaId: 'otra' }))).toBe('Elige la empresa de transporte.');
   });
 
-  it('should_ask_to_pick_a_truck_when_text_is_a_company_search_not_a_plate', () => {
-    expect(errorAsignacionTransporte([empresa()], { patente: 'Transportes Sur', conductorNombre: 'Ana' })).toBe(
-      'Elige el camión de la lista: búscalo por patente, empresa o RUT.'
-    );
+  it('should_accept_company_without_plate_or_driver', () => {
+    expect(errorAsignacionTransporte([empresa()], valor())).toBeNull();
+    expect(errorAsignacionTransporte([empresa()], valor({ patente: ' ', conductorNombre: '' }))).toBeNull();
+    expect(errorAsignacionTransporte([empresa()], valor({ patente: 'abcd-12' }))).toBeNull();
+  });
+
+  it('should_reject_invalid_or_unregistered_plate_when_one_is_written', () => {
+    expect(errorAsignacionTransporte([empresa()], valor({ patente: 'ZZZZ99' }))).toContain('no está registrada');
+    expect(errorAsignacionTransporte([empresa()], valor({ patente: '12' }))).not.toBeNull();
+  });
+});
+
+describe('conductorAlCambiarCamion', () => {
+  const e = empresa();
+  e.camiones = [
+    { id: 'c-1', patente: 'ABCD12', transportista_id: 'e-1', conductor_nombre: 'Pedro Soto', activo: true },
+    { id: 'c-2', patente: 'WXYZ98', transportista_id: 'e-1', conductor_nombre: null, activo: true },
+  ];
+
+  it('should_propose_habitual_driver_when_none_was_chosen', () => {
+    expect(conductorAlCambiarCamion(e, { patente: null, conductorNombre: null }, 'ABCD-12')).toBe('Pedro Soto');
+  });
+
+  it('should_keep_driver_chosen_by_hand', () => {
+    expect(conductorAlCambiarCamion(e, { patente: null, conductorNombre: 'Ana Paz' }, 'ABCD12')).toBe('Ana Paz');
+  });
+
+  it('should_drop_previous_habitual_driver_when_truck_changes_or_is_cleared', () => {
+    const actual = { patente: 'ABCD-12', conductorNombre: 'Pedro Soto' };
+    expect(conductorAlCambiarCamion(e, actual, 'WXYZ98')).toBeNull();
+    expect(conductorAlCambiarCamion(e, actual, '')).toBeNull();
   });
 });
 

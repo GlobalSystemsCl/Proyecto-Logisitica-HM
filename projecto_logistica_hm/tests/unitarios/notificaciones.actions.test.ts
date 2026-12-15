@@ -156,7 +156,7 @@ describe('notificaciones desde las actions', () => {
     getCurrentUserProfile.mockResolvedValue(perfil({ rol: 'logistica' }));
     getBranch.mockResolvedValue({ id: 1, nombre: 'Centro', zona_id: 7 });
     svc.despacharSolicitud.mockResolvedValue({ success: true });
-    const datos = { numeroGuia: 'GD-1', transporte: { patente: 'ABCD12', conductorNombre: 'Ana Soto' } };
+    const datos = { numeroGuia: 'GD-1', transporte: { transportistaId: 'tr-1', patente: 'ABCD12', conductorNombre: 'Ana Soto' } };
 
     expect((await actions.despacharSolicitudAction('s-1', datos)).success).toBe(true);
     await tick();

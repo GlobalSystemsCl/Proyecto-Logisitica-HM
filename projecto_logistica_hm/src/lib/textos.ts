@@ -39,6 +39,17 @@ export function textoConfirmacionDeshacer(accion: AccionDeshacerTraslado, codigo
 ${ayuda}`;
 }
 
+/** Confirmación de "Revertir despacho" en un traslado interno. */
+export function confirmacionRevertirTraslado(codigo: string) {
+  return {
+    titulo: ACCIONES_DESHACER_TRASLADO.revertir_despacho.etiqueta,
+    mensaje: `¿Revertir el despacho del traslado ${codigo}?
+
+Vuelve a Pendiente y se anula la guía. Al despachar de nuevo se indican otra vez la guía y el transporte.`,
+    textoConfirmar: ACCIONES_DESHACER_TRASLADO.revertir_despacho.etiqueta,
+  };
+}
+
 /**
  * QA #5 / #11: nombre único de cada tipo de solicitud en toda la app. Una
  * "venta" no es un traslado entre locales: lleva el vehículo a la sala de

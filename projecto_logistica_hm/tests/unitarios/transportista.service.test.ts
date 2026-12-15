@@ -178,44 +178,40 @@ describe('TransportistaService.actualizarCamion', () => {
 
 describe('TransportistaService.resolverTransporte', () => {
   const camion = (o: Record<string, unknown> = {}) =>
-    fila({ conductor_nombre: 'Pedro', activo: true, transportista_id: 'e1', empresa: { activo: true }, ...o });
+    fila({ activo: true, transportista_id: 'e1', empresa: { activo: true }, ...o });
+  const resolver = (o: { transportistaId?: string; patente?: string | null; conductorNombre?: string | null } = {}) =>
+    TransportistaService.resolverTransporte({ transportistaId: 'e1', patente: 'ABCD12', conductorNombre: null, ...o });
 
-  it('should_resolve_company_plate_and_habitual_driver', async () => {
+  it('should_return_company_plate_and_cleaned_driver', async () => {
     admin.results.camion = [camion()];
-    expect(await TransportistaService.resolverTransporte({ patente: 'abcd-12', conductorNombre: null })).toEqual({
+    expect(await resolver({ patente: 'abcd-12', conductorNombre: ' Ana  Paz ' })).toEqual({
       ok: true,
-      datos: { transportista_id: 'e1', patente_camion: 'ABCD12', conductor_nombre: 'Pedro' },
+      datos: { transportista_id: 'e1', patente_camion: 'ABCD12', conductor_nombre: 'Ana Paz' },
     });
   });
 
-  it('should_use_driver_given_for_this_trip', async () => {
+  it('should_leave_plate_and_driver_empty_when_not_given', async () => {
+    admin.results.transportista = [fila({ id: 'e1', activo: true })];
+    expect(await resolver({ patente: ' ' })).toEqual({
+      ok: true,
+      datos: { transportista_id: 'e1', patente_camion: null, conductor_nombre: null },
+    });
     admin.results.camion = [camion()];
-    const res = await TransportistaService.resolverTransporte({ patente: 'ABCD12', conductorNombre: ' Ana  Paz ' });
-    expect(res).toMatchObject({ ok: true, datos: { conductor_nombre: 'Ana Paz' } });
+    expect(await resolver()).toMatchObject({ ok: true, datos: { patente_camion: 'ABCD12', conductor_nombre: null } });
   });
 
-  it('should_require_assignment_valid_plate_and_some_driver', async () => {
-    expect(await TransportistaService.resolverTransporte(null)).toEqual({
-      ok: false,
-      error: 'Indica la patente del camión y su conductor.',
-    });
-    expect((await TransportistaService.resolverTransporte({ patente: '12', conductorNombre: null })).ok).toBe(false);
-    admin.results.camion = [camion({ conductor_nombre: null })];
-    expect(await TransportistaService.resolverTransporte({ patente: 'ABCD12', conductorNombre: null })).toEqual({
-      ok: false,
-      error: 'Indica el nombre del conductor del camión.',
-    });
+  it('should_require_an_active_company', async () => {
+    expect(await TransportistaService.resolverTransporte(null)).toEqual({ ok: false, error: MENSAJE_TRANSPORTISTA_REQUERIDO });
+    expect(await resolver({ transportistaId: '' })).toEqual({ ok: false, error: MENSAJE_TRANSPORTISTA_REQUERIDO });
+    admin.results.transportista = [fila({ id: 'e1', activo: false })];
+    expect(await resolver({ patente: null })).toEqual({ ok: false, error: MENSAJE_TRANSPORTISTA_INVALIDO });
   });
 
-  it('should_reject_unknown_or_inactive_trucks', async () => {
-    admin.results.camion = [fila(null), camion({ activo: false })];
-    expect(await TransportistaService.resolverTransporte({ patente: 'ABCD12', conductorNombre: null })).toEqual({
-      ok: false,
-      error: 'La patente ABCD-12 no está registrada. Regístrala con su empresa de transporte.',
-    });
-    expect(await TransportistaService.resolverTransporte({ patente: 'ABCD12', conductorNombre: null })).toEqual({
-      ok: false,
-      error: 'El camión ABCD-12 o su empresa están desactivados.',
-    });
+  it('should_reject_invalid_unknown_inactive_or_foreign_trucks', async () => {
+    expect((await resolver({ patente: '12' })).ok).toBe(false);
+    admin.results.camion = [fila(null), camion({ activo: false }), camion({ transportista_id: 'e2' })];
+    expect(await resolver()).toMatchObject({ error: 'La patente ABCD-12 no está registrada. Regístrala con su empresa de transporte.' });
+    expect(await resolver()).toMatchObject({ error: 'El camión ABCD-12 o su empresa están desactivados.' });
+    expect(await resolver()).toMatchObject({ error: 'El camión ABCD-12 pertenece a otra empresa de transporte.' });
   });
 });

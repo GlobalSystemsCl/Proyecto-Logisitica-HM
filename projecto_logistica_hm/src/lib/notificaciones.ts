@@ -32,6 +32,7 @@ export type EventoNotificacion =
   | 'solicitud_insistencia'
   | 'traslado_interno_creado'
   | 'traslado_interno_despachado'
+  | 'traslado_interno_despacho_revertido'
   | 'traslado_interno_recepcionado'
   | 'traslado_interno_cancelado';
 
@@ -76,6 +77,7 @@ export const DESTINATARIOS_POR_EVENTO: Record<EventoNotificacion, RolDestinatari
   solicitud_insistencia: ['jefe_origen', 'logistica_encargado', 'logistica_zona'],
   traslado_interno_creado: ['jefe_recepcion', 'jefe_origen'],
   traslado_interno_despachado: ['jefe_recepcion'],
+  traslado_interno_despacho_revertido: ['jefe_recepcion'],
   traslado_interno_recepcionado: ['logistica_encargado'],
   traslado_interno_cancelado: ['jefe_origen', 'jefe_recepcion', 'logistica_encargado'],
 };
@@ -85,6 +87,7 @@ export const EVENTOS_URGENTES: ReadonlySet<EventoNotificacion> = new Set([
   'solicitud_recalendarizada',
   'solicitud_despacho_revertido',
   'solicitud_cancelada_transito',
+  'traslado_interno_despacho_revertido',
   'traslado_interno_cancelado',
 ]);
 
@@ -465,6 +468,13 @@ export function plantillaCorreo(evento: EventoNotificacion, d: DatosCorreo): Pla
       intro: 'El traslado interno fue despachado y va en camino. Registra la recepción cuando llegue.',
       etiqueta: { texto: 'En camino', tono: 'info' },
       extra: [fila('Salida', d.fechaHoraDespacho), fila('N° de guía', d.guia), fila('Transportista', d.transportista)],
+    },
+    traslado_interno_despacho_revertido: {
+      asunto: `${prefijo}Despacho del traslado interno ${c} revertido`,
+      titulo: 'Despacho revertido',
+      intro: 'Logística revirtió el despacho: el traslado interno volvió a quedar pendiente. Se avisará cuando salga.',
+      etiqueta: { texto: 'Despacho revertido', tono: 'aviso' },
+      extra: [],
     },
     traslado_interno_recepcionado: {
       asunto: `${prefijo}Traslado interno ${c} recibido${novedades ? ' con novedades' : ''}`,

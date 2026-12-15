@@ -5,7 +5,7 @@ import { Building2, Loader2, Plus, Search, Truck, X } from 'lucide-react';
 import { crearCamionAction, crearTransportistaAction } from '@/app/actions/transportistas.actions';
 import { formatearPatente, normalizarPatente, validarPatente } from '@/lib/patente';
 import { formatearRut, validarRut } from '@/lib/rut';
-import { buscarEmpresasPorRut, camionesDeEmpresa, conductoresDeEmpresa } from '@/lib/transporte';
+import { buscarEmpresasPorRut, camionesDeEmpresa, conductorAlCambiarCamion, conductoresDeEmpresa } from '@/lib/transporte';
 import type { AsignacionTransporte, EmpresaTransporte } from '@/types/transportista.types';
 
 interface Props {
@@ -28,9 +28,10 @@ const LISTA = 'absolute z-20 mt-1 w-full max-h-64 overflow-y-auto rounded-xl bor
 const OPCION = 'w-full text-left px-3 py-2 hover:bg-neutral-50 cursor-pointer flex items-start gap-2';
 
 /**
- * Transporte de un despacho, en tres pasos: 1) la empresa, buscada por nombre
- * o RUT; 2) el camión de esa empresa, por patente; 3) el conductor, elegido de
- * los habituales de los camiones de la empresa o escrito a mano. Si la
+ * Transporte de un despacho, en tres pasos: 1) la empresa (obligatoria),
+ * buscada por nombre o RUT; 2) el camión de esa empresa, por patente
+ * (opcional); 3) el conductor (opcional), elegido de los habituales de los
+ * camiones de la empresa o escrito a mano. Si la
  * empresa o la patente no están registradas, se registran aquí mismo.
  */
 export default function SelectorTransporteEmpresa({
@@ -41,11 +42,7 @@ export default function SelectorTransporteEmpresa({
   primerPaso = 1,
 }: Props) {
   const id = useId();
-  const [empresaId, setEmpresaId] = useState<string | null>(() => {
-    const p = normalizarPatente(valor?.patente ?? '');
-    return empresas.find((e) => e.camiones.some((c) => c.patente === p))?.id ?? null;
-  });
-  const empresa = empresas.find((e) => e.id === empresaId) ?? null;
+  const empresa = empresas.find((e) => e.id === valor?.transportistaId) ?? null;
 
   const [busquedaRut, setBusquedaRut] = useState('');
   const [listaEmpresas, setListaEmpresas] = useState(false);
@@ -57,8 +54,9 @@ export default function SelectorTransporteEmpresa({
   const sugerenciasCamion = empresa && !camionElegido ? camionesDeEmpresa(empresa, patente) : [];
   const conductores = empresa ? conductoresDeEmpresa(empresa) : [];
   const [otroConductor, setOtroConductor] = useState(false);
+  const conductor = valor?.conductorNombre ?? '';
   // Sin conductores registrados no hay lista que mostrar: se escribe directo.
-  const escribirConductor = otroConductor || conductores.length === 0;
+  const escribirConductor = otroConductor || conductores.length === 0 || (conductor !== '' && !conductores.includes(conductor));
 
   const [nuevaEmpresa, setNuevaEmpresa] = useState({ nombre: '', rut: '' });
   const [conductorCamionNuevo, setConductorCamionNuevo] = useState('');
@@ -66,18 +64,21 @@ export default function SelectorTransporteEmpresa({
   const [guardando, setGuardando] = useState(false);
 
   function elegirEmpresa(e: EmpresaTransporte | null) {
-    setEmpresaId(e?.id ?? null);
     setBusquedaRut('');
     setListaEmpresas(false);
     setError(null);
     setOtroConductor(false);
-    onCambiar(null);
+    onCambiar(e ? { transportistaId: e.id, patente: null, conductorNombre: null } : null);
   }
 
-  function elegirCamion(patenteCamion: string, conductorHabitual: string | null) {
-    onCambiar({ patente: formatearPatente(patenteCamion), conductorNombre: conductorHabitual });
-    setOtroConductor(false);
-    setListaCamiones(false);
+  /** Cambia la patente; al quedar un camión registrado se propone su conductor habitual. */
+  function cambiarPatente(texto: string) {
+    if (!empresa || !valor) return;
+    onCambiar({ ...valor, patente: texto, conductorNombre: conductorAlCambiarCamion(empresa, valor, texto) });
+  }
+
+  function cambiarConductor(nombre: string | null) {
+    if (valor) onCambiar({ ...valor, conductorNombre: nombre });
   }
 
   async function registrarEmpresa() {
@@ -97,17 +98,16 @@ export default function SelectorTransporteEmpresa({
         return;
       }
       onEmpresasCambiadas([...empresas, { ...res.transportista, camiones: [] }]);
-      setEmpresaId(res.transportista.id);
       setNuevaEmpresa({ nombre: '', rut: '' });
       setBusquedaRut('');
-      onCambiar(null);
+      onCambiar({ transportistaId: res.transportista.id, patente: null, conductorNombre: null });
     } finally {
       setGuardando(false);
     }
   }
 
   async function registrarCamion() {
-    if (!empresa) return;
+    if (!empresa || !valor) return;
     setError(null);
     setGuardando(true);
     try {
@@ -118,7 +118,11 @@ export default function SelectorTransporteEmpresa({
       }
       const camion = res.camion;
       onEmpresasCambiadas(empresas.map((e) => (e.id === empresa.id ? { ...e, camiones: [...e.camiones, camion] } : e)));
-      onCambiar({ patente: formatearPatente(camion.patente), conductorNombre: camion.conductor_nombre });
+      onCambiar({
+        ...valor,
+        patente: formatearPatente(camion.patente),
+        conductorNombre: valor.conductorNombre?.trim() || camion.conductor_nombre,
+      });
       setConductorCamionNuevo('');
     } finally {
       setGuardando(false);
@@ -234,7 +238,7 @@ export default function SelectorTransporteEmpresa({
       {empresa && (
         <div className="space-y-1.5">
           <label htmlFor={`${id}-patente`} className={ETIQUETA}>
-            {primerPaso + 1}. Patente del camión *
+            {primerPaso + 1}. Patente del camión (opcional)
           </label>
           <div className="relative">
             <Truck className="w-4 h-4 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -246,15 +250,13 @@ export default function SelectorTransporteEmpresa({
               aria-autocomplete="list"
               value={patente}
               onChange={(e) => {
-                const texto = e.target.value;
-                const camion = empresa.camiones.find((c) => c.patente === normalizarPatente(texto));
-                onCambiar({ patente: texto, conductorNombre: camion ? camion.conductor_nombre : null });
+                cambiarPatente(e.target.value);
                 setListaCamiones(true);
               }}
               onFocus={() => setListaCamiones(true)}
               onBlur={() => {
                 setListaCamiones(false);
-                if (camionElegido) onCambiar({ patente: formatearPatente(patente), conductorNombre: valor?.conductorNombre ?? null });
+                if (camionElegido && valor) onCambiar({ ...valor, patente: formatearPatente(patente) });
               }}
               onKeyDown={(e) => e.key === 'Escape' && setListaCamiones(false)}
               placeholder={empresa.camiones.length ? 'Patente del camión' : 'La empresa no tiene camiones: escribe la patente'}
@@ -269,7 +271,10 @@ export default function SelectorTransporteEmpresa({
                     <button
                       type="button"
                       onMouseDown={(ev) => ev.preventDefault()}
-                      onClick={() => elegirCamion(c.patente, c.conductor_nombre)}
+                      onClick={() => {
+                        cambiarPatente(formatearPatente(c.patente));
+                        setListaCamiones(false);
+                      }}
                       className={OPCION}
                     >
                       <Truck className="w-4 h-4 text-neutral-400 shrink-0 mt-0.5" />
@@ -289,7 +294,7 @@ export default function SelectorTransporteEmpresa({
           {ofrecerCamionNuevo && (
             <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 space-y-2">
               <p className="text-xs font-semibold text-amber-800">
-                La patente {formatearPatente(patente)} no está registrada en {empresa.nombre}. Regístrala:
+                La patente {formatearPatente(patente)} no está registrada en {empresa.nombre}. Regístrala o borra el campo:
               </p>
               <input
                 value={conductorCamionNuevo}
@@ -315,27 +320,27 @@ export default function SelectorTransporteEmpresa({
       )}
 
       {/* 3. Conductor */}
-      {empresa && camionElegido && (
+      {empresa && (
         <div className="space-y-1.5">
           <label htmlFor={`${id}-conductor`} className={ETIQUETA}>
-            {primerPaso + 2}. Conductor *
+            {primerPaso + 2}. Conductor (opcional)
           </label>
           {conductores.length > 0 && (
           <select
             id={`${id}-conductor`}
-            value={escribirConductor ? OTRO_CONDUCTOR : valor?.conductorNombre ?? ''}
+            value={escribirConductor ? OTRO_CONDUCTOR : conductor}
             onChange={(e) => {
               const otro = e.target.value === OTRO_CONDUCTOR;
               setOtroConductor(otro);
-              onCambiar({ patente, conductorNombre: otro ? null : e.target.value || null });
+              cambiarConductor(otro ? null : e.target.value || null);
             }}
             className={INPUT}
           >
-            <option value="">Elige el conductor</option>
+            <option value="">Sin indicar</option>
             {conductores.map((n) => (
               <option key={n} value={n}>
                 {n}
-                {n === camionElegido.conductor_nombre ? ' (habitual de este camión)' : ''}
+                {n === camionElegido?.conductor_nombre ? ' (habitual de este camión)' : ''}
               </option>
             ))}
             <option value={OTRO_CONDUCTOR}>Otro conductor…</option>
@@ -344,8 +349,12 @@ export default function SelectorTransporteEmpresa({
           {escribirConductor && (
             <input
               id={conductores.length > 0 ? undefined : `${id}-conductor`}
-              value={valor?.conductorNombre ?? ''}
-              onChange={(e) => onCambiar({ patente, conductorNombre: e.target.value })}
+              value={conductor}
+              onChange={(e) => {
+                // Sigue en modo escritura aunque lo escrito coincida con uno de la lista o quede vacío.
+                setOtroConductor(true);
+                cambiarConductor(e.target.value);
+              }}
               placeholder="Nombre del conductor"
               maxLength={120}
               autoComplete="off"

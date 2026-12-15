@@ -2223,8 +2223,9 @@ export class SolicitudesService {
   }
 
   /**
-   * Despacha: `calendarizada` -> `en_transito`. Aquí se indica la guía, el
-   * camión y el conductor (2026-12-15), obligatorios. La función SQL
+   * Despacha: `calendarizada` -> `en_transito`. Aquí se indica la guía y la
+   * empresa de transporte (obligatorias), y la patente y el conductor
+   * (opcionales, 2026-12-15). La función SQL
    * `fn_despachar_solicitud` guarda la guía (`guia_despacho`) y cambia el
    * estado en una sola transacción.
    */

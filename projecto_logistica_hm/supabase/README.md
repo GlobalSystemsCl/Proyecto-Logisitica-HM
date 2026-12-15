@@ -109,6 +109,7 @@ Se aplicó con la versión `20261013150000`, la misma de `brecha_011_trigger_veh
 | 39 | `20261215130000_evento_ocupado_hasta_regreso.sql` | Bajo: el vehículo de un evento sigue reservado al recibirse y `fn_registrar_regreso_evento` lo libera en la sucursal indicada. Sin ella, "Registrar regreso" da error. Después, volver a ejecutar `scripts/01_alinear_historial_migraciones.sql` |
 | 40 | `20261216120000_guia_despacho.sql` | Medio: crea `guia_despacho` y las funciones que despachan y revierten el despacho; quita el camión a las solicitudes que aún no salen. Aplicarla **antes** de publicar el código: sin ella, "Despachar" y "Revertir despacho" dan error. Después, volver a ejecutar `scripts/01_alinear_historial_migraciones.sql` |
 | 41 | `20261216130000_guia_despacho_traslados.sql` | Bajo: `guia_despacho` admite traslados internos y `fn_despachar_traslado_interno` los despacha con su guía y camión. Aplicarla **antes** de publicar el código: sin ella, "Despachar" un traslado interno da error. Después, volver a ejecutar `scripts/01_alinear_historial_migraciones.sql` |
+| 42 | `20261216140000_despacho_camion_opcional.sql` | Bajo: `guia_despacho` acepta patente y conductor vacíos, agrega `fn_revertir_despacho_traslado_interno` y su tipo de notificación. Aplicarla **antes** de publicar el código: sin ella, despachar sin patente o conductor y "Revertir despacho" de un traslado interno dan error. Después, volver a ejecutar `scripts/01_alinear_historial_migraciones.sql` |
 
 ## Historial de migraciones (brecha 015)
 

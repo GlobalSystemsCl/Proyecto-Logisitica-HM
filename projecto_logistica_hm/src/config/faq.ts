@@ -81,7 +81,7 @@ export const PREGUNTAS_FAQ: readonly PreguntaFaq[] = [
     vista: 'general',
     pregunta: '¿Qué significa cada estado de una solicitud?',
     respuesta:
-      'Pendiente de aprobación: espera al jefe de local. Aprobada: lista para entrar a la cola. Priorizada: tiene una posición en la cola de su sucursal. Asignada: ya tiene Logística asignada. Programada: tiene fecha de despacho. En tránsito: el vehículo salió, con su guía, camión y conductor. Recepcionada: llegó a la sucursal de destino. Entregada al cliente: cierre de la venta. Rechazada o Cancelada: terminó sin traslado.',
+      'Pendiente de aprobación: espera al jefe de local. Aprobada: lista para entrar a la cola. Priorizada: tiene una posición en la cola de su sucursal. Asignada: ya tiene Logística asignada. Programada: tiene fecha de despacho. En tránsito: el vehículo salió, con su guía y empresa de transporte. Recepcionada: llegó a la sucursal de destino. Entregada al cliente: cierre de la venta. Rechazada o Cancelada: terminó sin traslado.',
   },
   {
     vista: 'general',
@@ -272,7 +272,7 @@ export const PREGUNTAS_FAQ: readonly PreguntaFaq[] = [
     roles: ['logistica'],
     pregunta: '¿Cómo programo un traslado?',
     respuesta:
-      'Arrastra la solicitud desde "Por programar" al día del despacho, o usa el botón "Programar" de la tarjeta y elige el día (la forma más cómoda en el celular). Solo se pide la fecha: la guía, el camión y el conductor se indican al despachar. Si el vehículo llegaría después de la fecha límite, el sistema avisa pero te deja continuar.',
+      'Arrastra la solicitud desde "Por programar" al día del despacho, o usa el botón "Programar" de la tarjeta y elige el día (la forma más cómoda en el celular). Solo se pide la fecha: la guía y el transporte se indican al despachar. Si el vehículo llegaría después de la fecha límite, el sistema avisa pero te deja continuar.',
   },
   {
     vista: 'calendario',
@@ -293,14 +293,14 @@ export const PREGUNTAS_FAQ: readonly PreguntaFaq[] = [
     roles: OPERAN_TRASLADOS,
     pregunta: '¿Qué diferencia hay entre "Volver a la cola" y "Revertir despacho"?',
     respuesta:
-      '"Volver a la cola" se usa en una solicitud programada: quita la fecha y la Logística asignada, y la solicitud vuelve al final de la cola de su sucursal. "Revertir despacho" se usa en una solicitud en tránsito cuyo vehículo no salió: vuelve a Programada, conserva la fecha y anula la guía; al despachar de nuevo se indican la guía, el camión y el conductor. Si solo te asignaste la solicitud y aún no tiene fecha, usa "Soltar" en la lista de solicitudes: vuelve al final de la cola. Todos piden confirmación.',
+      '"Volver a la cola" se usa en una solicitud programada: quita la fecha y la Logística asignada, y la solicitud vuelve al final de la cola de su sucursal. "Revertir despacho" se usa en una solicitud en tránsito cuyo vehículo no salió: vuelve a Programada, conserva la fecha y anula la guía; al despachar de nuevo se indican la guía y el transporte. Si solo te asignaste la solicitud y aún no tiene fecha, usa "Soltar" en la lista de solicitudes: vuelve al final de la cola. Todos piden confirmación.',
   },
   {
     vista: 'calendario',
     roles: OPERAN_TRASLADOS,
     pregunta: '¿Cómo marco que un vehículo salió?',
     respuesta:
-      'Usa "Despachar" en la tarjeta de la solicitud programada e indica, en orden: 1) el número de guía; 2) la empresa de transporte, buscada por nombre o RUT; 3) la patente del camión; 4) el conductor, de la lista de la empresa o escribiendo otro. Todo es obligatorio. Si la empresa o la patente no están registradas, puedes registrarlas ahí mismo. Varias solicitudes pueden ir en la misma guía. Pasa a En tránsito y el jefe de destino recibe el aviso para recibirlo. Si te equivocaste en un dato, usa "Revertir despacho" y despacha de nuevo. La guía queda en el detalle, en Recepciones y en los Excel.',
+      'Usa "Despachar" en la tarjeta de la solicitud programada e indica, en orden: 1) el número de guía; 2) la empresa de transporte, buscada por nombre o RUT; 3) la patente del camión; 4) el conductor, de la lista de la empresa o escribiendo otro. La guía y la empresa son obligatorias; la patente y el conductor son opcionales. Si la empresa o la patente no están registradas, puedes registrarlas ahí mismo. Varias solicitudes pueden ir en la misma guía. Pasa a En tránsito y el jefe de destino recibe el aviso para recibirlo. Si te equivocaste en un dato, usa "Revertir despacho" y despacha de nuevo. La guía queda en el detalle, en Recepciones y en los Excel.',
   },
   {
     vista: 'calendario',
@@ -344,7 +344,14 @@ export const PREGUNTAS_FAQ: readonly PreguntaFaq[] = [
     roles: OPERAN_TRASLADOS,
     pregunta: '¿Cómo despacho un traslado interno?',
     respuesta:
-      'Usa "Despachar" en el traslado pendiente e indica, en orden: 1) el número de guía; 2) la empresa de transporte, buscada por nombre o RUT; 3) la patente del camión; 4) el conductor, de la lista de la empresa o escribiendo otro. Todo es obligatorio. Si la empresa o la patente no están registradas, puedes registrarlas ahí mismo.',
+      'Usa "Despachar" en el traslado pendiente e indica, en orden: 1) el número de guía; 2) la empresa de transporte, buscada por nombre o RUT; 3) la patente del camión; 4) el conductor, de la lista de la empresa o escribiendo otro. La guía y la empresa son obligatorias; la patente y el conductor son opcionales. Si la empresa o la patente no están registradas, puedes registrarlas ahí mismo.',
+  },
+  {
+    vista: 'traslados',
+    roles: OPERAN_TRASLADOS,
+    pregunta: '¿Puedo corregir o deshacer el despacho de un traslado interno?',
+    respuesta:
+      'Sí, mientras esté en tránsito, con "Revertir despacho". El traslado vuelve a Pendiente, se anula la guía y se avisa a los jefes de origen y destino. El vehículo sigue reservado para ese traslado: despáchalo de nuevo con los datos correctos, o cancélalo si ya no se hará.',
   },
   {
     vista: 'traslados',

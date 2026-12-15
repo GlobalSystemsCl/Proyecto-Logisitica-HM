@@ -238,6 +238,7 @@ describe('correoAplica / esUrgente', () => {
     expect(esUrgente('solicitud_recepcionada', { conNovedades: true })).toBe(true);
     expect(esUrgente('solicitud_recepcionada', { conNovedades: false })).toBe(false);
     expect(esUrgente('solicitud_despacho_revertido', {})).toBe(true);
+    expect(esUrgente('traslado_interno_despacho_revertido', {})).toBe(true);
     expect(esUrgente('solicitud_cancelada', {})).toBe(false);
   });
 

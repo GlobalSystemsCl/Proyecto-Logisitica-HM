@@ -14,9 +14,11 @@ import {
   ChevronRight,
   Loader2,
   CheckSquare,
+  RotateCcw,
 } from 'lucide-react';
 import {
   cancelarTrasladoAction,
+  revertirDespachoTrasladoAction,
   crearTrasladosAction,
   despacharTrasladoAction,
   getVehiculosParaTrasladoAction,
@@ -39,6 +41,8 @@ import DocumentosTraslado from '@/components/DocumentosTraslado';
 import type { EmpresaTransporte } from '@/types/transportista.types';
 import { textoTransporte } from '@/lib/transporte';
 import ModalDespacho from '@/components/ModalDespacho';
+import { useConfirmacion } from '@/components/Confirmacion';
+import { confirmacionRevertirTraslado } from '@/lib/textos';
 
 const PAGE_SIZE = 12;
 
@@ -76,6 +80,7 @@ export default function TrasladosClient({
 }: TrasladosClientProps) {
   const [feedback, setFeedback] = useState<{ tipo: 'success' | 'error'; mensaje: string } | null>(null);
   const [loading, setLoading] = useState<string | null>(null);
+  const { confirmar, dialogoConfirmacion } = useConfirmacion();
   const [filtro, setFiltro] = useState<'todos' | TrasladoInterno['estado']>('todos');
   const [recibirTarget, setRecibirTarget] = useState<TrasladoInterno | null>(null);
   const [cancelarTarget, setCancelarTarget] = useState<TrasladoInterno | null>(null);
@@ -224,6 +229,21 @@ export default function TrasladosClient({
     setRecibirTarget(null);
     setFeedback({ tipo: aviso ? 'error' : 'success', mensaje: aviso ?? 'Traslado recepcionado.' });
     return null;
+  };
+
+  const revertirDespacho = async (t: TrasladoInterno) => {
+    if (!(await confirmar(confirmacionRevertirTraslado(codigoTraslado(t))))) return;
+    setLoading(t.id);
+    try {
+      const result = await revertirDespachoTrasladoAction(t.id);
+      setFeedback(
+        result.success
+          ? { tipo: 'success', mensaje: result.message ?? 'Despacho revertido.' }
+          : { tipo: 'error', mensaje: result.error ?? 'No se pudo revertir el despacho.' }
+      );
+    } finally {
+      setLoading(null);
+    }
   };
 
   const confirmarCancelacion = async (
@@ -471,7 +491,7 @@ export default function TrasladosClient({
                 className="w-full bg-white border border-neutral-300 rounded-xl px-3 py-2 text-sm text-neutral-900 focus:outline-none focus:ring-2 focus:ring-neutral-900 resize-none"
                 placeholder="Motivo o comentario del traslado (opcional)"
               />
-              <p className="text-xs text-neutral-500">La guía, el camión y el conductor se indican al despachar.</p>
+              <p className="text-xs text-neutral-500">La guía y el transporte se indican al despachar.</p>
             </div>
           </div>
 
@@ -572,6 +592,20 @@ export default function TrasladosClient({
                       >
                         {loading === t.id ? <Loader2 className="w-3 h-3 animate-spin" /> : <PackageCheck className="w-3 h-3" />}
                         Recepcionar
+                      </button>
+                    )}
+                    {esOperador && t.estado === 'en_transito' && (
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void revertirDespacho(t);
+                        }}
+                        disabled={loading === t.id}
+                        title="El vehículo no salió o un dato quedó mal: vuelve a Pendiente y se anula la guía."
+                        className="inline-flex items-center gap-1 px-3 py-2 sm:py-1.5 text-xs font-semibold text-neutral-700 border border-neutral-300 hover:bg-neutral-100 rounded-lg transition-colors disabled:opacity-50 cursor-pointer"
+                      >
+                        {loading === t.id ? <Loader2 className="w-3 h-3 animate-spin" /> : <RotateCcw className="w-3 h-3" />}
+                        Revertir despacho
                       </button>
                     )}
                     {puedeCancelar && (
@@ -725,6 +759,8 @@ export default function TrasladosClient({
           </div>
         </div>
       )}
+      {dialogoConfirmacion}
+
       {despacharTarget && (
         <ModalDespacho
           titulo={`Despachar traslado ${codigoTraslado(despacharTarget)}`}

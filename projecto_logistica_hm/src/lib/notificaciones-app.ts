@@ -39,6 +39,7 @@ export type TipoNotificacion =
   | 'NUEVA_OBSERVACION'
   | 'TRASLADO_INTERNO_CREADO'
   | 'TRASLADO_INTERNO_EN_TRANSITO'
+  | 'TRASLADO_INTERNO_DESPACHO_REVERTIDO'
   | 'TRASLADO_INTERNO_RECEPCIONADO'
   | 'TRASLADO_INTERNO_CANCELADO'
   | 'NUEVO_USUARIO';
@@ -70,6 +71,7 @@ export const DESTINATARIOS_APP: Record<EventoApp, RolDestinatario[]> = {
   nueva_observacion: ['ejecutivo', 'jefe_origen', 'logistica_encargado'],
   traslado_interno_creado: ['jefe_recepcion', 'jefe_origen'],
   traslado_interno_despachado: ['jefe_recepcion', 'jefe_origen'],
+  traslado_interno_despacho_revertido: ['jefe_recepcion', 'jefe_origen'],
   traslado_interno_recepcionado: ['logistica_encargado', 'jefe_origen'],
   traslado_interno_cancelado: ['jefe_origen', 'jefe_recepcion', 'logistica_encargado'],
 };
@@ -94,6 +96,7 @@ export const TIPO_NOTIFICACION_POR_EVENTO: Record<EventoApp, TipoNotificacion> =
   nueva_observacion: 'NUEVA_OBSERVACION',
   traslado_interno_creado: 'TRASLADO_INTERNO_CREADO',
   traslado_interno_despachado: 'TRASLADO_INTERNO_EN_TRANSITO',
+  traslado_interno_despacho_revertido: 'TRASLADO_INTERNO_DESPACHO_REVERTIDO',
   traslado_interno_recepcionado: 'TRASLADO_INTERNO_RECEPCIONADO',
   traslado_interno_cancelado: 'TRASLADO_INTERNO_CANCELADO',
 };
@@ -197,6 +200,7 @@ export function textoNotificacion(evento: EventoApp, d: DatosNotificacionApp): T
     nueva_observacion: { titulo: 'Nueva observación', mensaje: `Nueva observación en la solicitud ${ref}:${texto || ' (sin texto)'}` },
     traslado_interno_creado: { titulo: 'Nuevo traslado interno', mensaje: `Se creó el traslado interno ${ref}.` },
     traslado_interno_despachado: { titulo: 'Traslado interno en camino', mensaje: `El traslado interno ${ref} fue despachado y va en camino.` },
+    traslado_interno_despacho_revertido: { titulo: 'Despacho revertido', mensaje: `Se revirtió el despacho del traslado interno ${ref}: vuelve a estar pendiente.` },
     traslado_interno_recepcionado: {
       titulo: d.conNovedades ? 'Traslado recibido con novedades' : 'Traslado interno recibido',
       mensaje: `El traslado interno ${ref} fue recibido en destino${d.conNovedades ? ' con novedades' : ''}.`,

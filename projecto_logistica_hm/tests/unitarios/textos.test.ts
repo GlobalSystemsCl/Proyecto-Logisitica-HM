@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ACCIONES_DESHACER_TRASLADO, confirmacionEntregaCliente, etiquetaTipoSolicitud, textoConfirmacionDeshacer } from '@/lib/textos';
+import { ACCIONES_DESHACER_TRASLADO, confirmacionEntregaCliente, confirmacionRevertirTraslado, etiquetaTipoSolicitud, textoConfirmacionDeshacer } from '@/lib/textos';
 
 describe('textoConfirmacionDeshacer', () => {
   beforeEach(() => {
@@ -20,6 +20,15 @@ describe('textoConfirmacionDeshacer', () => {
 
   it('should_use_distinct_labels_when_comparing_both_actions', () => {
     expect(ACCIONES_DESHACER_TRASLADO.volver_a_cola.etiqueta).not.toBe(ACCIONES_DESHACER_TRASLADO.revertir_despacho.etiqueta);
+  });
+});
+
+describe('confirmacionRevertirTraslado', () => {
+  it('should_explain_that_transfer_returns_to_pending', () => {
+    const c = confirmacionRevertirTraslado('T-15');
+    expect(c.mensaje).toContain('traslado T-15');
+    expect(c.mensaje).toContain('Pendiente');
+    expect(c.textoConfirmar).toBe('Revertir despacho');
   });
 });
 
