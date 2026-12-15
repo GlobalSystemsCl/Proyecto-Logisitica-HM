@@ -450,7 +450,7 @@ describe('NotificacionService.notificarSolicitud (avisos completos, 2026-11-11)'
       html: string;
       texto: string;
     };
-    expect(correo.html).toContain('Transportes Sur');
+    expect(correo.html).not.toContain('Transportes Sur');
     expect(correo.html).toContain('Bodega Sur');
     expect(correo.html).toContain('Jefe de Local de la sucursal donde está el vehículo');
     expect(correo.texto).toContain('- Retiro en: Bodega Sur');

@@ -63,7 +63,7 @@ import {
 } from '@/lib/calendario';
 import { urlSinParametro } from '@/lib/enlaceNotificacion';
 import AbrirSolicitudDesdeUrl from '@/components/AbrirSolicitudDesdeUrl';
-import ModalGuiaDespacho from '@/components/ModalGuiaDespacho';
+import ModalDespacharSolicitud from '@/components/ModalDespacharSolicitud';
 import { useConfirmacion } from '@/components/Confirmacion';
 import { lineasVehiculos } from '@/lib/vehiculo';
 import { rutaSolicitud } from '@/lib/origenSolicitud';
@@ -89,7 +89,7 @@ interface Props {
   encargados: Array<{ id: string; nombre: string }>;
   viewer: { id: string; rol: string; sucursal_id: number | null };
   sucursales_asignadas?: Array<{ id: number; nombre: string | null }>;
-  /** R10: empresas activas con sus camiones activos (solo se cargan para Logística). */
+  /** R10: empresas activas con sus camiones activos (se cargan para quien despacha). */
   empresas?: EmpresaTransporte[];
   /** R2: solicitud que se abre al entrar desde una notificación (`?solicitud=`). */
   solicitudInicialId?: string | null;
@@ -187,7 +187,7 @@ export default function CalendarizacionesClient({
     ? [...porProgramar, ...programadas].find((s) => s.id === solicitudInicialId) ?? null
     : null;
   const [detalle, setDetalle] = useState<SolicitudLista | null>(solicitudInicial);
-  /** R15: solicitud a despachar (pide la guía de cada vehículo). */
+  /** R15: solicitud a despachar (pide la guía, el camión y el conductor). */
   const [despachar, setDespachar] = useState<SolicitudLista | null>(null);
 
   const puedeCalendarizar = viewer.rol === 'logistica';
@@ -738,21 +738,18 @@ export default function CalendarizacionesClient({
 
       {/* Modales */}
       {despachar && (
-        <ModalGuiaDespacho
+        <ModalDespacharSolicitud
           titulo={`Despachar solicitud ${numero(despachar)}`}
-          vehiculos={despachar.vehiculos.map((v) => ({
-            id: v.solicitud_vehiculo_id,
-            etiqueta: `${v.chasis} · ${v.marca} ${v.modelo}`,
-          }))}
-          ocupado={loading === despachar.id}
+          vehiculos={despachar.vehiculos.map((v) => `${v.chasis} · ${v.marca} ${v.modelo}`)}
+          empresas={listaEmpresas}
+          onEmpresasCambiadas={setListaEmpresas}
           onCancelar={() => setDespachar(null)}
-          onConfirmar={(guias) => {
-            const s = despachar;
-            void accion(s.id, async () => {
-              const res = await despacharSolicitudAction(s.id, guias);
-              if (res.success) setDespachar(null);
-              return res;
-            });
+          onConfirmar={async (datos) => {
+            const res = await despacharSolicitudAction(despachar.id, datos);
+            if (!res.success) return res.error ?? 'No se pudo despachar la solicitud.';
+            setExito(`Solicitud ${numero(despachar)} despachada.`);
+            setDespachar(null);
+            return null;
           }}
         />
       )}
@@ -801,16 +798,9 @@ export default function CalendarizacionesClient({
           fechaPropuesta={reprogramar.fecha}
           fechaLimite={reprogramar.sol.fecha_limite}
           diasTraslado={diasDeTraslado(reprogramar.sol)}
-          empresas={listaEmpresas}
-          transporteActual={
-            reprogramar.sol.patente_camion
-              ? { patente: reprogramar.sol.patente_camion, conductorNombre: reprogramar.sol.conductor_nombre }
-              : null
-          }
-          onEmpresasCambiadas={setListaEmpresas}
           onCerrar={() => setReprogramar(null)}
-          onConfirmar={async (nuevaFecha, motivo, transporte) => {
-            const result = await recalendarizarSolicitudAction(reprogramar.sol.id, nuevaFecha, motivo, transporte);
+          onConfirmar={async (nuevaFecha, motivo) => {
+            const result = await recalendarizarSolicitudAction(reprogramar.sol.id, nuevaFecha, motivo);
             if (!result.success) return result.error ?? 'No se pudo reprogramar.';
             setExito(`Solicitud ${numero(reprogramar.sol)} reprogramada.`);
             setReprogramar(null);
@@ -844,11 +834,9 @@ export default function CalendarizacionesClient({
             elegirFecha={programar.elegirFecha}
             fechaLimite={sol?.fecha_limite ?? null}
             diasTraslado={sol ? diasDeTraslado(sol) : null}
-            empresas={listaEmpresas}
-            onEmpresasCambiadas={setListaEmpresas}
             onCerrar={() => setProgramar(null)}
-            onConfirmar={async (transporte, dia) => {
-              const result = await calendarizarSolicitudAction(programar.id, dia, transporte);
+            onConfirmar={async (dia) => {
+              const result = await calendarizarSolicitudAction(programar.id, dia);
               if (!result.success) return result.error ?? 'No se pudo programar el traslado.';
               setExito(sol ? `Solicitud ${numero(sol)} programada.` : 'Traslado programado.');
               setProgramar(null);

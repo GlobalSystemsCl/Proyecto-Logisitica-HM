@@ -197,13 +197,13 @@ describe('TransportistaService.resolverTransporte', () => {
   it('should_require_assignment_valid_plate_and_some_driver', async () => {
     expect(await TransportistaService.resolverTransporte(null)).toEqual({
       ok: false,
-      error: 'Indica la patente del camión y el transportista del traslado.',
+      error: 'Indica la patente del camión y su conductor.',
     });
     expect((await TransportistaService.resolverTransporte({ patente: '12', conductorNombre: null })).ok).toBe(false);
     admin.results.camion = [camion({ conductor_nombre: null })];
     expect(await TransportistaService.resolverTransporte({ patente: 'ABCD12', conductorNombre: null })).toEqual({
       ok: false,
-      error: 'Indica el nombre del transportista que maneja el camión.',
+      error: 'Indica el nombre del conductor del camión.',
     });
   });
 

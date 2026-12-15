@@ -25,6 +25,7 @@ const svc = {
   agregarObservacion: vi.fn(),
   descalendarizarSolicitud: vi.fn(),
   cancelarDespacharSolicitud: vi.fn(),
+  despacharSolicitud: vi.fn(),
   finalizarSolicitud: vi.fn(),
   asignarEncargadoLogistica: vi.fn(),
 };
@@ -137,35 +138,37 @@ describe('notificaciones desde las actions', () => {
     );
   });
 
-  it('should_reject_scheduling_when_transportista_is_missing', async () => {
-    getCurrentUserProfile.mockResolvedValue(perfil({ rol: 'logistica' }));
-    const res = await actions.calendarizarSolicitudAction('s-1', '2099-01-01', null);
-    expect(res).toEqual({ success: false, error: 'Indica la patente del camión y el transportista del traslado.' });
-    expect(svc.calendarizarSolicitud).not.toHaveBeenCalled();
-  });
-
-  it('should_pass_transportista_and_notify_when_scheduling', async () => {
+  it('should_schedule_with_date_only_and_notify', async () => {
     getCurrentUserProfile.mockResolvedValue(perfil({ rol: 'logistica' }));
     getBranch.mockResolvedValue({ id: 1, nombre: 'Centro', zona_id: 7 });
     svc.getSolicitudById.mockResolvedValue({ ...solicitud, estado: 'priorizada' });
     svc.calendarizarSolicitud.mockResolvedValue({ success: true });
 
-    const res = await actions.calendarizarSolicitudAction('s-1', '2099-01-01', { patente: 'ABCD12', conductorNombre: null });
+    const res = await actions.calendarizarSolicitudAction('s-1', '2099-01-01');
     await tick();
 
     expect(res.success).toBe(true);
-    expect(svc.calendarizarSolicitud).toHaveBeenCalledWith('s-1', '2099-01-01', 'u-1', 'logistica', { patente: 'ABCD12', conductorNombre: null });
+    expect(svc.calendarizarSolicitud).toHaveBeenCalledWith('s-1', '2099-01-01', 'u-1', 'logistica');
     expect(notificarSolicitud).toHaveBeenCalledWith('solicitud_calendarizada', 's-1', 'u-1', undefined);
   });
 
-  it('should_pass_new_transportista_when_rescheduling', async () => {
+  it('should_pass_guide_and_transport_and_notify_when_dispatching', async () => {
     getCurrentUserProfile.mockResolvedValue(perfil({ rol: 'logistica' }));
     getBranch.mockResolvedValue({ id: 1, nombre: 'Centro', zona_id: 7 });
-    svc.recalendarizarSolicitud.mockResolvedValue({ success: true, fechaAnterior: null });
+    svc.despacharSolicitud.mockResolvedValue({ success: true });
+    const datos = { numeroGuia: 'GD-1', transporte: { patente: 'ABCD12', conductorNombre: 'Ana Soto' } };
 
-    await actions.recalendarizarSolicitudAction('s-1', '2026-10-15', 'Lluvia', { patente: 'ABCD12', conductorNombre: null });
+    expect((await actions.despacharSolicitudAction('s-1', datos)).success).toBe(true);
+    await tick();
 
-    expect(svc.recalendarizarSolicitud).toHaveBeenCalledWith('s-1', '2026-10-15', 'u-1', 'Lluvia', { patente: 'ABCD12', conductorNombre: null });
+    expect(svc.despacharSolicitud).toHaveBeenCalledWith('s-1', 'u-1', datos);
+    expect(notificarSolicitud).toHaveBeenCalledWith('solicitud_despachada', 's-1', 'u-1', undefined);
+  });
+
+  it('should_reject_dispatch_when_user_is_jefe_local', async () => {
+    getCurrentUserProfile.mockResolvedValue(perfil({ rol: 'jefe_local' }));
+    expect((await actions.despacharSolicitudAction('s-1', { numeroGuia: 'GD-1', transporte: null })).success).toBe(false);
+    expect(svc.despacharSolicitud).not.toHaveBeenCalled();
   });
 
   it('should_send_cancellation_with_reason_and_final_location_name', async () => {

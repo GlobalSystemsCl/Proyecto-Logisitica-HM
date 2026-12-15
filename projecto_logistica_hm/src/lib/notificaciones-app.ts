@@ -143,7 +143,6 @@ export interface DatosNotificacionApp {
   motivo?: string | null;
   conNovedades?: boolean;
   estadoAnterior?: string | null;
-  soloTransporte?: boolean;
   esEvento?: boolean;
   /** Texto del usuario: mensaje de la insistencia o de la observación. */
   mensaje?: string | null;
@@ -175,10 +174,8 @@ export function textoNotificacion(evento: EventoApp, d: DatosNotificacionApp): T
     solicitud_asignada: { titulo: 'Logística asignada', mensaje: `La solicitud ${ref} ya tiene Logística asignada.` },
     solicitud_calendarizada: { titulo: 'Traslado programado', mensaje: `El traslado de la solicitud ${ref} quedó programado${fecha}.` },
     solicitud_recalendarizada: {
-      titulo: d.soloTransporte ? 'Cambio de transporte' : 'Traslado reprogramado',
-      mensaje: d.soloTransporte
-        ? `Cambió el camión o el transportista del traslado de la solicitud ${ref}. La fecha se mantiene.${motivo}`
-        : `El traslado de la solicitud ${ref} se reprogramó${fecha}${d.fechaAnterior ? ` (antes: ${d.fechaAnterior})` : ''}.${motivo}`,
+      titulo: 'Traslado reprogramado',
+      mensaje: `El traslado de la solicitud ${ref} se reprogramó${fecha}${d.fechaAnterior ? ` (antes: ${d.fechaAnterior})` : ''}.${motivo}`,
     },
     solicitud_descalendarizada: { titulo: 'Programación quitada', mensaje: `La solicitud ${ref} volvió a la cola sin fecha de despacho.` },
     solicitud_despachada: { titulo: 'Vehículo en camino', mensaje: `La solicitud ${ref} fue despachada y va en tránsito.` },

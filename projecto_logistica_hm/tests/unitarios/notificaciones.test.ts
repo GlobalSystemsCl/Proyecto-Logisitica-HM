@@ -266,7 +266,7 @@ describe('pasoDeEstado / etiquetaEstadoSolicitud', () => {
 });
 
 describe('plantillaCorreo (eventos nuevos)', () => {
-  it('should_show_date_carrier_and_pickup_branch_when_scheduled', () => {
+  it('should_show_date_and_pickup_branch_without_carrier_when_scheduled', () => {
     const p = plantillaCorreo('solicitud_calendarizada', {
       ...datos,
       fechaProgramada: '15/10/2026',
@@ -274,7 +274,7 @@ describe('plantillaCorreo (eventos nuevos)', () => {
       retiroEn: 'Bodega',
     });
     expect(p.asunto).toBe('[H.Motores] Traslado de la solicitud 101-15 programado para el 15/10/2026');
-    expect(p.detalles).toContainEqual(['Transportista', 'Transportes Sur']);
+    expect(p.detalles).not.toContainEqual(['Transportista', 'Transportes Sur']);
     expect(p.detalles).toContainEqual(['Retiro en', 'Bodega']);
     expect(p.paso).toBe(2);
   });
@@ -369,11 +369,12 @@ describe('plantillaCorreo (venta sin traslado)', () => {
   });
 });
 
-describe('plantillaCorreo (cambio de transporte y traslado pendiente cancelado)', () => {
-  it('should_not_announce_a_new_date_when_only_transport_changed', () => {
-    const p = plantillaCorreo('solicitud_recalendarizada', { ...datos, soloTransporte: true });
-    expect(p.titulo).toBe('Cambio de transporte');
-    expect(JSON.stringify(p)).not.toContain('Nueva fecha de despacho');
+describe('plantillaCorreo (guía del despacho y traslado pendiente cancelado)', () => {
+  it('should_show_guide_and_company_only_when_dispatched', () => {
+    const conTransporte = { ...datos, guia: 'GD-1', transportista: 'Transportes Sur' };
+    const claves = (e: 'solicitud_despachada' | 'solicitud_calendarizada') => plantillaCorreo(e, conTransporte).detalles.map(([k]) => k);
+    expect(claves('solicitud_despachada')).toEqual(expect.arrayContaining(['N° de guía', 'Transportista']));
+    expect(claves('solicitud_calendarizada')).not.toContain('Transportista');
   });
 
   it('should_say_vehicle_stays_at_origin_when_pending_transfer_is_cancelled', () => {

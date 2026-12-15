@@ -1,9 +1,10 @@
 /**
  * Número de guía de despacho (R15, pedido del cliente del 2026-11-03).
  *
- * Antes de despachar, Logística ingresa la guía de cada vehículo; sin guía no
- * se despacha. La guía se asocia al chasis y puede repetirse en varios
- * vehículos. Se guarda en `solicitud_vehiculo.numero_guia` y en
+ * Antes de despachar, Logística ingresa la guía; sin guía no se despacha. La
+ * misma guía puede llevar varios vehículos. En las solicitudes se registra en
+ * `guia_despacho` con el camión y el conductor (2026-12-15) y se copia en
+ * `solicitud_vehiculo.numero_guia`; en los traslados internos, en
  * `traslado_interno_vehiculo.numero_guia`.
  *
  * Funciones puras: no tocan la BD ni React.
@@ -53,13 +54,12 @@ export function validarGuias(ids: string[], guias: Record<string, string | null 
   return { ok: true, guias: resultado };
 }
 
-/** Agrupa los ids por guía, para actualizar con una sentencia por guía. */
-export function idsPorGuia(guias: Record<string, string>): Map<string, string[]> {
-  const grupos = new Map<string, string[]>();
-  for (const [id, guia] of Object.entries(guias)) {
-    grupos.set(guia, [...(grupos.get(guia) ?? []), id]);
-  }
-  return grupos;
+/** Error del número de guía de una solicitud (lleva un vehículo), o `null` si sirve. */
+export function errorNumeroGuia(valor: string | null | undefined): string | null {
+  const guia = normalizarGuia(valor);
+  if (!guia) return 'Indica el número de guía: no se puede despachar sin guía.';
+  if (guia.length > MAX_LARGO_GUIA) return `El número de guía no puede superar los ${MAX_LARGO_GUIA} caracteres.`;
+  return null;
 }
 
 /** Guías distintas de un grupo de vehículos, para mostrar: "1001, 1002" o "". */

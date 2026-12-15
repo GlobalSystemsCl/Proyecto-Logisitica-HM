@@ -1,4 +1,5 @@
 import { createAdminClient } from '@/lib/supabase/admin';
+import { guiasTexto } from '@/lib/guiaDespacho';
 import { EmailService } from '@/services/email.service';
 import { SolicitudesService } from '@/services/solicitudes.service';
 import { TrasladoService } from '@/services/traslado.service';
@@ -475,6 +476,7 @@ export class NotificacionService {
         fechaRecepcion: sol.fecha_recepcion ? formatFechaHora(sol.fecha_recepcion) : null,
         fechaEntrega: sol.fecha_entrega_cliente ? formatFechaHora(sol.fecha_entrega_cliente) : null,
         transportista: sol.transportista?.nombre ?? null,
+        guia: guiasTexto(sol.vehiculos) || null,
         retiroEn: conCorreo && EVENTOS_CON_RETIRO.has(evento) ? await nombresSucursales(ubicacionesDe(sol)) : null,
         estado: sol.estado,
         esEvento: sol.tipo_solicitud === 'evento',

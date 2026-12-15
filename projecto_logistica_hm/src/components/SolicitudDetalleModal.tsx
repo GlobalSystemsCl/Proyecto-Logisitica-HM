@@ -175,7 +175,9 @@ function getTimelineDescription(a: AuditoriaEntry): string | null {
     case 'despacho':
       return val?.estado === 'calendarizada'
         ? 'El vehículo no salió: vuelve a quedar programada'
-        : 'Vehículo(s) despachados desde la sucursal origen';
+        : `Vehículo despachado desde la sucursal de origen${val?.numero_guia ? `. Guía ${String(val.numero_guia)}` : ''}${
+            val?.patente_camion ? `, camión ${formatearPatente(String(val.patente_camion))}` : ''
+          }`;
     case 'recalendarizacion': {
       const fecha = val?.fecha_tentativa_despacho;
       const motivo = val?.motivo;
@@ -892,7 +894,7 @@ export default function SolicitudDetalleModal({
                       </p>
                     </>
                   ) : (
-                    <p className="text-sm text-neutral-400 italic">Sin asignar</p>
+                    <p className="text-sm text-neutral-400 italic">Se indica al despachar</p>
                   )}
                 </div>
               </div>

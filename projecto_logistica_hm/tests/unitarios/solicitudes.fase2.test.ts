@@ -141,28 +141,10 @@ describe('recalendarizarSolicitud', () => {
     expect(admin.callsTo('solicitud')).toHaveLength(0);
   });
 
-  it('should_reject_when_neither_date_nor_transport_change', async () => {
+  it('should_reject_when_date_does_not_change', async () => {
     admin.results.solicitud = [fila(minimo({ estado: 'calendarizada', fecha_tentativa_despacho: '2026-10-15T00:00:00Z' }))];
     const res = await SolicitudesService.recalendarizarSolicitud('s-1', '2026-10-15', USUARIO_ID);
-    expect(res).toEqual({ success: false, error: 'No hay cambios: elige otra fecha, otro camión u otro transportista.' });
-  });
-
-  it('should_change_only_transport_without_counting_as_reschedule_when_date_is_the_same', async () => {
-    admin.results.solicitud = [
-      fila(minimo({ estado: 'calendarizada', fecha_tentativa_despacho: '2026-10-15T00:00:00Z', transportista_id: 'tr-1' })),
-      fila([{ id: 's-1' }]),
-    ];
-    admin.results.camion = [fila({ conductor_nombre: 'Ana', activo: true, transportista_id: 'tr-2', empresa: { activo: true } })];
-    const auditoria = spyAuditoria();
-
-    const res = await SolicitudesService.recalendarizarSolicitud('s-1', '2026-10-15', USUARIO_ID, null, { patente: 'WXYZ99', conductorNombre: null });
-
-    expect(res).toMatchObject({ success: true, soloTransporte: true });
-    expect(admin.callsTo('solicitud')).toContainEqual([
-      'update',
-      { transportista_id: 'tr-2', patente_camion: 'WXYZ99', conductor_nombre: 'Ana' },
-    ]);
-    expect(auditoria.mock.calls[0][3]).toBe('cambio_transporte');
+    expect(res).toEqual({ success: false, error: 'El traslado ya está programado para ese día: elige otra fecha.' });
   });
 
   it('should_store_null_reason_when_none_is_given', async () => {
@@ -170,50 +152,6 @@ describe('recalendarizarSolicitud', () => {
     const auditoria = spyAuditoria();
     await SolicitudesService.recalendarizarSolicitud('s-1', '2026-10-15', USUARIO_ID);
     expect(auditoria.mock.calls[0][5]).toEqual({ fecha_tentativa_despacho: '2026-10-15', motivo: null });
-  });
-
-  it('should_change_truck_and_audit_previous_transport_when_a_new_one_is_given', async () => {
-    admin.results.solicitud = [fila(minimo({ estado: 'calendarizada', transportista_id: 'tr-1' })), fila([{ id: 's-1' }])];
-    admin.results.camion = [fila({ conductor_nombre: 'Ana', activo: true, transportista_id: 'tr-2', empresa: { activo: true } })];
-    const auditoria = spyAuditoria();
-
-    const res = await SolicitudesService.recalendarizarSolicitud('s-1', '2026-10-15', USUARIO_ID, null, { patente: 'WXYZ99', conductorNombre: null });
-
-    expect(res.success).toBe(true);
-    expect(admin.callsTo('solicitud')).toContainEqual([
-      'update',
-      { fecha_tentativa_despacho: '2026-10-15', transportista_id: 'tr-2', patente_camion: 'WXYZ99', conductor_nombre: 'Ana' },
-    ]);
-    expect(auditoria.mock.calls[0][4]).toEqual({
-      fecha_tentativa_despacho: '2026-10-12',
-      transportista_id: 'tr-1',
-      patente_camion: null,
-      conductor_nombre: null,
-    });
-    expect(auditoria.mock.calls[0][5]).toMatchObject({ transportista_id: 'tr-2', patente_camion: 'WXYZ99' });
-  });
-
-  it('should_keep_transport_when_the_same_truck_and_driver_are_given', async () => {
-    admin.results.solicitud = [
-      fila(minimo({ estado: 'calendarizada', transportista_id: 'tr-1', patente_camion: 'ABCD12', conductor_nombre: 'Pedro' })),
-      fila([{ id: 's-1' }]),
-    ];
-    admin.results.camion = [fila({ conductor_nombre: 'Pedro', activo: true, transportista_id: 'tr-1', empresa: { activo: true } })];
-    spyAuditoria();
-
-    await SolicitudesService.recalendarizarSolicitud('s-1', '2026-10-15', USUARIO_ID, null, { patente: 'ABCD12', conductorNombre: null });
-
-    expect(admin.callsTo('solicitud')).toContainEqual(['update', { fecha_tentativa_despacho: '2026-10-15' }]);
-  });
-
-  it('should_reject_inactive_truck_when_rescheduling', async () => {
-    admin.results.solicitud = [fila(minimo({ estado: 'calendarizada' }))];
-    admin.results.camion = [fila({ conductor_nombre: 'Pedro', activo: false, transportista_id: 'tr-1', empresa: { activo: true } })];
-
-    const res = await SolicitudesService.recalendarizarSolicitud('s-1', '2026-10-15', USUARIO_ID, null, { patente: 'ABCD12', conductorNombre: null });
-
-    expect(res).toEqual({ success: false, error: 'El camión ABCD-12 o su empresa están desactivados.' });
-    expect(admin.callsTo('solicitud').some((c) => c[0] === 'update')).toBe(false);
   });
 });
 

@@ -18,11 +18,11 @@ import { mensajeErrorUsuario } from '@/lib/errores';
 import { obtenerTodasLasFilas, type ConsultaPaginable } from '@/lib/paginacion';
 import { sumarDias } from '@/lib/calendario';
 import { TransportistaService } from '@/services/transportista.service';
-import type { AsignacionTransporte, DatosTransporte } from '@/types/transportista.types';
+import type { DatosDespacho } from '@/types/transportista.types';
 import { admiteVistaPrevia, TAMANO_MAXIMO_DOCUMENTO, validarContenidoArchivo } from '@/lib/archivos';
 import { mensajeVehiculosSinUbicacion } from '@/lib/vehiculo';
 import { codigoSolicitud, codigoTraslado } from '@/lib/codigoSolicitud';
-import { idsPorGuia, validarGuias } from '@/lib/guiaDespacho';
+import { errorNumeroGuia, normalizarGuia } from '@/lib/guiaDespacho';
 import { clasificarVenta, errorCambiarVehiculo, estadoAlAprobar, type ClaseVenta } from '@/lib/ventaSucursal';
 import { admiteInteraccion, ESTADOS_PRE_DESPACHO, MENSAJE_SOLICITUD_CERRADA } from '@/lib/estadosSolicitud';
 import {
@@ -2123,20 +2123,13 @@ export class SolicitudesService {
     id: string,
     fechaDespacho: string,
     usuarioId: string,
-    rolActor?: UserRole,
-    transporte?: AsignacionTransporte | null
+    rolActor?: UserRole
   ): Promise<{ success: boolean; error?: string }> {
     try {
       const admin = createAdminClient();
 
       const actual = await this.getSolicitudById(id);
       if (!actual) return { success: false, error: 'Solicitud no encontrada.' };
-      let datosTransporte: DatosTransporte | null = null;
-      if (transporte) {
-        const resuelto = await TransportistaService.resolverTransporte(transporte);
-        if (!resuelto.ok) return { success: false, error: resuelto.error };
-        datosTransporte = resuelto.datos;
-      }
       if (esFechaAnteriorAHoy(fechaDespacho)) {
         return { success: false, error: 'La fecha de despacho no puede ser anterior al día de hoy.' };
       }
@@ -2159,7 +2152,6 @@ export class SolicitudesService {
           logistica_id: actual.logistica_id ?? (rolActor === 'jefe_local' ? null : usuarioId),
           // Al calendarizar sale de la cola: libera el slot de prioridad
           posicion_prioridad: null,
-          ...(datosTransporte ?? {}),
         });
       if (errEstado) return { success: false, error: errEstado };
 
@@ -2181,7 +2173,6 @@ export class SolicitudesService {
           estado: 'calendarizada',
           fecha_tentativa_despacho: fechaDespacho,
           posicion_prioridad: null,
-          ...(datosTransporte ?? {}),
         }
       );
 
@@ -2213,10 +2204,6 @@ export class SolicitudesService {
           posicion_prioridad: siguiente,
           fecha_tentativa_despacho: null,
           logistica_id: null,
-          // El camión era para esa fecha: se vuelve a elegir al programar.
-          transportista_id: null,
-          patente_camion: null,
-          conductor_nombre: null,
         });
       if (errEstado) return { success: false, error: errEstado };
 
@@ -2225,12 +2212,7 @@ export class SolicitudesService {
         'solicitud',
         id,
         'descalendarizacion',
-        {
-          estado: 'calendarizada',
-          fecha_tentativa_despacho: actual.fecha_tentativa_despacho,
-          patente_camion: actual.patente_camion ?? null,
-          conductor_nombre: actual.conductor_nombre ?? null,
-        },
+        { estado: 'calendarizada', fecha_tentativa_despacho: actual.fecha_tentativa_despacho },
         { estado: 'priorizada', posicion_prioridad: siguiente, fecha_tentativa_despacho: null }
       );
 
@@ -2241,23 +2223,19 @@ export class SolicitudesService {
   }
 
   /**
-   * Logística despacha: `calendarizada` -> `en_transito` (despacho directo,
-   * sin estado intermedio `despachada`).
-   * Registra `fecha_despacho` + `fecha_inicio_transito` (respaldo en DB:
-   * trigger `tr_registrar_fechas_flujo`).
-   */
-  /**
-   * Despacha: `calendarizada` -> `en_transito`. R15: exige el número de guía de
-   * cada vehículo (`guias`: id de solicitud_vehiculo -> guía) y lo guarda antes
-   * de cambiar el estado; sin todas las guías no se despacha.
+   * Despacha: `calendarizada` -> `en_transito`. Aquí se indica la guía, el
+   * camión y el conductor (2026-12-15), obligatorios. La función SQL
+   * `fn_despachar_solicitud` guarda la guía (`guia_despacho`) y cambia el
+   * estado en una sola transacción.
    */
   static async despacharSolicitud(
     id: string,
     usuarioId: string,
-    guias: Record<string, string>
+    datos: DatosDespacho
   ): Promise<{ success: boolean; error?: string }> {
     try {
-      const admin = createAdminClient();
+      const errorGuia = errorNumeroGuia(datos?.numeroGuia);
+      if (errorGuia) return { success: false, error: errorGuia };
 
       const actual = await this.getSolicitudById(id);
       if (!actual) return { success: false, error: 'Solicitud no encontrada.' };
@@ -2265,33 +2243,19 @@ export class SolicitudesService {
         return { success: false, error: 'Solo las solicitudes Calendarizadas pueden despacharse.' };
       }
 
-      const { data: vinculos, error: vincError } = await admin
-        .from('solicitud_vehiculo')
-        .select('id')
-        .eq('solicitud_id', id);
-      if (vincError) return { success: false, error: mensajeErrorUsuario(vincError, 'No se pudieron leer los vehículos.') };
-      const validas = validarGuias(((vinculos ?? []) as Array<{ id: string }>).map((v) => v.id), guias);
-      if (!validas.ok) return { success: false, error: validas.error };
+      const transporte = await TransportistaService.resolverTransporte(datos.transporte);
+      if (!transporte.ok) return { success: false, error: transporte.error };
 
-      for (const [guia, ids] of idsPorGuia(validas.guias)) {
-        const { error: guiaError } = await admin.from('solicitud_vehiculo').update({ numero_guia: guia }).in('id', ids);
-        if (guiaError) return { success: false, error: mensajeErrorUsuario(guiaError, 'No se pudo guardar el número de guía.') };
-      }
-
-      const ahora = new Date().toISOString();
-
-      const errEstado = await SolicitudesService.actualizarSiEstado(admin, id, actual.estado, {
-          estado: 'en_transito',
-          fecha_despacho: ahora,
-          fecha_inicio_transito: ahora,
-          // Libera el slot de la cola: en tránsito ya no compite por prioridad
-          posicion_prioridad: null,
-        });
-      if (errEstado) return { success: false, error: errEstado };
-
-      // Compactar la cola restante (1..N) al liberarse el slot
-      const errReesc = await SolicitudesService.renumerarColaSucursal(admin, actual.sucursal);
-      if (errReesc) return { success: false, error: errReesc };
+      const guia = normalizarGuia(datos.numeroGuia);
+      const { data, error } = await createAdminClient().rpc('fn_despachar_solicitud', {
+        p_solicitud_id: id,
+        p_usuario_id: usuarioId,
+        p_numero_guia: guia,
+        p_transportista_id: transporte.datos.transportista_id,
+        p_patente: transporte.datos.patente_camion,
+        p_conductor: transporte.datos.conductor_nombre,
+      });
+      if (error) return { success: false, error: mensajeErrorUsuario(error, 'No se pudo despachar la solicitud.') };
 
       await this.registrarAuditoria(
         usuarioId,
@@ -2299,7 +2263,7 @@ export class SolicitudesService {
         id,
         'despacho',
         { estado: 'calendarizada', fecha_despacho: null },
-        { estado: 'en_transito', fecha_despacho: ahora, fecha_inicio_transito: ahora, guias: validas.guias }
+        { estado: 'en_transito', fecha_despacho: data, fecha_inicio_transito: data, numero_guia: guia, ...transporte.datos }
       );
 
       return { success: true };
@@ -2310,37 +2274,36 @@ export class SolicitudesService {
 
   /**
    * Revierte el despacho: `en_transito` -> `calendarizada` (UI: "Revertir
-   * despacho"; el vehículo no salió). Conserva la fecha programada y limpia
-   * `fecha_despacho` y `fecha_inicio_transito`, que el despacho había sellado:
-   * si no, el reporte contaría un tránsito que no ocurrió.
+   * despacho"; el vehículo no salió). Conserva la fecha programada; la función
+   * SQL anula la guía y limpia las fechas, el camión y el conductor, que se
+   * vuelven a indicar al despachar.
    */
   static async cancelarDespacharSolicitud(
     id: string,
     usuarioId: string
   ): Promise<{ success: boolean; error?: string }> {
     try {
-      const admin = createAdminClient();
-
       const actual = await this.getSolicitudById(id);
       if (!actual) return { success: false, error: 'Solicitud no encontrada.' };
       if (actual.estado !== 'en_transito') {
         return { success: false, error: 'Solo las solicitudes En Tránsito pueden volver a Calendarizadas.' };
       }
 
-      const errEstado = await SolicitudesService.actualizarSiEstado(admin, id, actual.estado, {
-          estado: 'calendarizada',
-          fecha_despacho: null,
-          fecha_inicio_transito: null,
-          posicion_prioridad: null,
-        });
-      if (errEstado) return { success: false, error: errEstado };
+      const { error } = await createAdminClient().rpc('fn_revertir_despacho_solicitud', { p_solicitud_id: id });
+      if (error) return { success: false, error: mensajeErrorUsuario(error, 'No se pudo revertir el despacho.') };
 
       await this.registrarAuditoria(
         usuarioId,
         'solicitud',
         id,
         'despacho',
-        { estado: actual.estado, fecha_despacho: actual.fecha_despacho, fecha_inicio_transito: actual.fecha_inicio_transito },
+        {
+          estado: actual.estado,
+          fecha_despacho: actual.fecha_despacho,
+          fecha_inicio_transito: actual.fecha_inicio_transito,
+          patente_camion: actual.patente_camion ?? null,
+          conductor_nombre: actual.conductor_nombre ?? null,
+        },
         { estado: 'calendarizada', fecha_despacho: null, fecha_inicio_transito: null }
       );
 
@@ -2435,17 +2398,13 @@ export class SolicitudesService {
    * calendarizada sin sacarla de ese estado. La fecha anterior, la nueva y el
    * motivo quedan en la auditoría (`accion = 'recalendarizacion'`), que es la
    * fuente de las métricas de recalendarizaciones.
-   * `transporte` (opcional): cambia el camión o el transportista. Con la misma
-   * fecha se cambia solo el transporte (`soloTransporte`): se audita como
-   * `cambio_transporte`, que no cuenta como reprogramación.
    */
   static async recalendarizarSolicitud(
     id: string,
     nuevaFecha: string,
     usuarioId: string,
-    motivo?: string | null,
-    transporte?: AsignacionTransporte | null
-  ): Promise<{ success: boolean; fechaAnterior?: string | null; soloTransporte?: boolean; error?: string }> {
+    motivo?: string | null
+  ): Promise<{ success: boolean; fechaAnterior?: string | null; error?: string }> {
     try {
       const admin = createAdminClient();
 
@@ -2463,32 +2422,12 @@ export class SolicitudesService {
       }
 
       const fechaAnterior = actual.fecha_tentativa_despacho;
-      const mismaFecha = !!fechaAnterior && fechaAnterior.slice(0, 10) === nuevaFecha.slice(0, 10);
-
-      // R10: el transporte se cambia solo si se indica uno distinto del actual.
-      let nuevoTransporte: DatosTransporte | null = null;
-      if (transporte) {
-        const resuelto = await TransportistaService.resolverTransporte(transporte);
-        if (!resuelto.ok) return { success: false, error: resuelto.error };
-        const d = resuelto.datos;
-        const igual =
-          d.transportista_id === (actual.transportista_id ?? null) &&
-          d.patente_camion === (actual.patente_camion ?? null) &&
-          d.conductor_nombre === (actual.conductor_nombre ?? null);
-        if (!igual) nuevoTransporte = d;
+      if (fechaAnterior && fechaAnterior.slice(0, 10) === nuevaFecha.slice(0, 10)) {
+        return { success: false, error: 'El traslado ya está programado para ese día: elige otra fecha.' };
       }
-      if (mismaFecha && !nuevoTransporte) {
-        return { success: false, error: 'No hay cambios: elige otra fecha, otro camión u otro transportista.' };
-      }
-      const transporteAnterior = {
-        transportista_id: actual.transportista_id ?? null,
-        patente_camion: actual.patente_camion ?? null,
-        conductor_nombre: actual.conductor_nombre ?? null,
-      };
 
       const errEstado = await SolicitudesService.actualizarSiEstado(admin, id, actual.estado, {
-        ...(mismaFecha ? {} : { fecha_tentativa_despacho: nuevaFecha }),
-        ...(nuevoTransporte ?? {}),
+        fecha_tentativa_despacho: nuevaFecha,
       });
       if (errEstado) return { success: false, error: errEstado };
 
@@ -2496,19 +2435,12 @@ export class SolicitudesService {
         usuarioId,
         'solicitud',
         id,
-        mismaFecha ? 'cambio_transporte' : 'recalendarizacion',
-        {
-          fecha_tentativa_despacho: fechaAnterior,
-          ...(nuevoTransporte ? transporteAnterior : {}),
-        },
-        {
-          fecha_tentativa_despacho: nuevaFecha,
-          motivo: motivo?.trim() || null,
-          ...(nuevoTransporte ?? {}),
-        }
+        'recalendarizacion',
+        { fecha_tentativa_despacho: fechaAnterior },
+        { fecha_tentativa_despacho: nuevaFecha, motivo: motivo?.trim() || null }
       );
 
-      return { success: true, fechaAnterior, ...(mismaFecha ? { soloTransporte: true } : {}) };
+      return { success: true, fechaAnterior };
     } catch (err: unknown) {
       return { success: false, error: mensajeErrorUsuario(err, 'Error inesperado al reprogramar') };
     }

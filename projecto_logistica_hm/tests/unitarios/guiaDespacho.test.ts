@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { MAX_LARGO_GUIA, guiasTexto, idsPorGuia, normalizarGuia, validarGuias } from '@/lib/guiaDespacho';
+import { MAX_LARGO_GUIA, guiasTexto, errorNumeroGuia, normalizarGuia, validarGuias } from '@/lib/guiaDespacho';
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -45,12 +45,16 @@ describe('validarGuias', () => {
   });
 });
 
-describe('idsPorGuia', () => {
-  it('should_group_ids_sharing_the_same_guide', () => {
-    expect([...idsPorGuia({ a: '1', b: '2', c: '1' }).entries()]).toEqual([
-      ['1', ['a', 'c']],
-      ['2', ['b']],
-    ]);
+describe('errorNumeroGuia', () => {
+  it('should_accept_a_guide_number', () => {
+    expect(errorNumeroGuia(' GD 123 ')).toBeNull();
+    expect(errorNumeroGuia('1'.repeat(MAX_LARGO_GUIA))).toBeNull();
+  });
+
+  it('should_reject_missing_or_too_long_guides', () => {
+    expect(errorNumeroGuia('  ')).toContain('Indica el número de guía');
+    expect(errorNumeroGuia(undefined)).toContain('Indica el número de guía');
+    expect(errorNumeroGuia('1'.repeat(MAX_LARGO_GUIA + 1))).toContain('no puede superar');
   });
 });
 

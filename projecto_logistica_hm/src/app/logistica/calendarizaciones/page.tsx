@@ -72,8 +72,8 @@ export default async function LogisticaCalendarizacionesPage({
 
   const [reprogramaciones, empresas] = await Promise.all([
     SolicitudesService.getConteoReprogramaciones(programadas.map((s) => s.id)),
-    // Solo Logística programa y reprograma.
-    profile.rol === 'logistica' ? TransportistaService.listarEmpresas().then(empresasParaProgramar) : Promise.resolve([]),
+    // Para indicar el camión al despachar: Logística y el administrador.
+    profile.rol !== 'jefe_local' ? TransportistaService.listarEmpresas().then(empresasParaProgramar) : Promise.resolve([]),
   ]);
 
   const encargados = new Map<string, string>();

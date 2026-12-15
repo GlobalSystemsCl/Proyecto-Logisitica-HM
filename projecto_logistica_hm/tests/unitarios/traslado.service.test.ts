@@ -393,7 +393,7 @@ describe('TrasladoService', () => {
   describe('crearTraslado: transporte obligatorio (R10)', () => {
     it('should_reject_when_transport_is_missing', async () => {
       const res = await TrasladoService.crearTraslado({ origen_id: 1, destino_id: 2, transporte: null }, ['veh-1'], 'log-1');
-      expect(res).toEqual({ success: false, error: 'Indica la patente del camión y el transportista del traslado.' });
+      expect(res).toEqual({ success: false, error: 'Indica la patente del camión y su conductor.' });
       expect(admin.callsTo('traslado_interno')).toHaveLength(0);
     });
 

@@ -31,7 +31,7 @@ export function validarConductor(nombre: string | null | undefined): string | nu
 
 export const MENSAJE_TRANSPORTISTA_REQUERIDO = 'Indica el transportista del traslado.';
 export const MENSAJE_TRANSPORTISTA_INVALIDO = 'El transportista no existe o está inactivo.';
-export const MENSAJE_TRANSPORTE_REQUERIDO = 'Indica la patente del camión y el transportista del traslado.';
+export const MENSAJE_TRANSPORTE_REQUERIDO = 'Indica la patente del camión y su conductor.';
 
 /**
  * Catálogo de transportistas (pedido del cliente, 2026-10-19): Logística
@@ -204,8 +204,8 @@ export class TransportistaService {
   }
 
   /**
-   * R10: convierte lo que indica Logística al programar (patente y
-   * transportista) en los datos a guardar. El camión y su empresa deben estar
+   * R10: convierte lo que indica Logística al despachar (patente y
+   * conductor) en los datos a guardar. El camión y su empresa deben estar
    * registrados y activos; el transportista, si no se indica, es el habitual
    * del camión, y es obligatorio.
    */
@@ -238,7 +238,7 @@ export class TransportistaService {
         return { ok: false, error: `El camión ${formatearPatente(patente)} o su empresa están desactivados.` };
       }
       const conductor = limpiarConductor(asignacion.conductorNombre) ?? camion.conductor_nombre;
-      if (!conductor && !opciones.conductorOpcional) return { ok: false, error: 'Indica el nombre del transportista que maneja el camión.' };
+      if (!conductor && !opciones.conductorOpcional) return { ok: false, error: 'Indica el nombre del conductor del camión.' };
       return { ok: true, datos: { transportista_id: camion.transportista_id, patente_camion: patente, conductor_nombre: conductor } };
     } catch (err: unknown) {
       return { ok: false, error: mensajeErrorUsuario(err, 'Error inesperado al verificar el camión.') };

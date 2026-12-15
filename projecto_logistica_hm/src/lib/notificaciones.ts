@@ -222,8 +222,8 @@ export interface DatosCorreo {
   /** Estado actual (insistencia) y estado antes de cancelar. */
   estado?: string | null;
   estadoAnterior?: string | null;
-  /** Reprogramación que solo cambió el camión o el transportista: la fecha es la misma. */
-  soloTransporte?: boolean;
+  /** N° de guía con que salió. */
+  guia?: string | null;
   /** Solicitud de evento: no hay cliente; el vehículo vuelve a una sucursal. */
   esEvento?: boolean;
   /** Texto del usuario: mensaje de la insistencia o de la observación. */
@@ -360,19 +360,16 @@ export function plantillaCorreo(evento: EventoNotificacion, d: DatosCorreo): Pla
       titulo: 'Traslado programado',
       intro: 'Logística programó la fecha de despacho del traslado.',
       etiqueta: { texto: 'Programada', tono: 'info' },
-      extra: [fila('Fecha de despacho', d.fechaProgramada), fila('Transportista', d.transportista), fila('Retiro en', d.retiroEn)],
+      extra: [fila('Fecha de despacho', d.fechaProgramada), fila('Retiro en', d.retiroEn)],
     },
     solicitud_recalendarizada: {
-      asunto: `${prefijo}Traslado de la solicitud ${c} ${d.soloTransporte ? 'con otro transporte' : 'reprogramado'}`,
-      titulo: d.soloTransporte ? 'Cambio de transporte' : 'Traslado reprogramado',
-      intro: d.soloTransporte
-        ? 'Logística cambió el camión o el transportista. La fecha de despacho se mantiene.'
-        : 'Logística cambió la fecha de despacho del traslado. Revisa la nueva fecha.',
-      etiqueta: { texto: d.soloTransporte ? 'Cambio de transporte' : 'Reprogramada', tono: 'aviso' },
+      asunto: `${prefijo}Traslado de la solicitud ${c} reprogramado`,
+      titulo: 'Traslado reprogramado',
+      intro: 'Logística cambió la fecha de despacho del traslado. Revisa la nueva fecha.',
+      etiqueta: { texto: 'Reprogramada', tono: 'aviso' },
       extra: [
-        d.soloTransporte ? null : fila('Fecha anterior', d.fechaAnterior),
-        fila(d.soloTransporte ? 'Fecha de despacho' : 'Nueva fecha de despacho', d.fechaProgramada),
-        fila('Transportista', d.transportista),
+        fila('Fecha anterior', d.fechaAnterior),
+        fila('Nueva fecha de despacho', d.fechaProgramada),
         fila('Retiro en', d.retiroEn),
         fila('Motivo', d.motivo),
       ],
@@ -389,14 +386,14 @@ export function plantillaCorreo(evento: EventoNotificacion, d: DatosCorreo): Pla
       titulo: 'Vehículo en camino',
       intro: `El traslado fue despachado y va en camino a ${d.destino}. Quien recibe debe registrar la recepción al llegar.`,
       etiqueta: { texto: 'En camino', tono: 'info' },
-      extra: [fila('Salida', d.fechaHoraDespacho), fila('Transportista', d.transportista)],
+      extra: [fila('Salida', d.fechaHoraDespacho), fila('N° de guía', d.guia), fila('Transportista', d.transportista)],
     },
     solicitud_despacho_revertido: {
       asunto: `${prefijo}Despacho de la solicitud ${c} revertido`,
       titulo: 'Despacho revertido',
       intro: 'Logística revirtió el despacho: el vehículo no salió y la solicitud volvió a quedar programada.',
       etiqueta: { texto: 'Despacho revertido', tono: 'aviso' },
-      extra: [fila('Fecha de despacho programada', d.fechaProgramada), fila('Transportista', d.transportista)],
+      extra: [fila('Fecha de despacho programada', d.fechaProgramada)],
     },
     solicitud_recepcionada: {
       asunto: `${prefijo}Solicitud ${c} recibida en destino${novedades ? ' con novedades' : ''}`,

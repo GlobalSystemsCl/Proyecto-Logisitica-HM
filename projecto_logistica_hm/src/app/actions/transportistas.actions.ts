@@ -8,7 +8,7 @@ import type { EmpresaTransporte, Transportista } from '@/types/transportista.typ
 
 const MENSAJE_SOLO_LOGISTICA = 'Solo Logística o el Administrador gestionan transportistas.';
 
-/** Transportistas activos para elegir al programar un traslado. */
+/** Transportistas activos para elegir al despachar. */
 export async function getTransportistasAction(): Promise<Transportista[]> {
   try {
     const profile = await requireProfile();

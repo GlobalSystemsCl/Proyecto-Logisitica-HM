@@ -21,9 +21,8 @@ import { textoActor, type DatosCorreo } from '@/lib/notificaciones';
 import type { EventoApp } from '@/lib/notificaciones-app';
 import { enSegundoPlano } from '@/lib/segundoPlano';
 import { ocultarContacto, puedeVerContacto } from '@/lib/auth/contacto';
-import { MENSAJE_TRANSPORTE_REQUERIDO } from '@/services/transportista.service';
 import { mensajeSolicitudAprobada, mensajeSolicitudCreada } from '@/lib/ventaSucursal';
-import type { AsignacionTransporte } from '@/types/transportista.types';
+import type { DatosDespacho } from '@/types/transportista.types';
 
 /**
  * Dev 2 — Validación multi-sucursal del Jefe Local.
@@ -625,13 +624,12 @@ export async function getEjecutivosPorSucursalAction(sucursalId: number | null):
 }
 
 /**
- * Programa el traslado de una solicitud. El transportista es obligatorio
- * (pedido del cliente, 2026-10-19): lo usa el reporte para revisar su factura.
+ * Programa el traslado de una solicitud: solo la fecha. La guía, el camión y
+ * el conductor se indican al despachar (pedido del cliente, 2026-12-15).
  */
 export async function calendarizarSolicitudAction(
   solicitudId: string,
-  fechaDespacho: string,
-  transporte: AsignacionTransporte | null
+  fechaDespacho: string
 ) {
   try {
     const profile = await requireProfile();
@@ -646,9 +644,6 @@ export async function calendarizarSolicitudAction(
     if (esFechaAnteriorAHoy(fechaDespacho)) {
       return { success: false, error: 'La fecha de despacho no puede ser anterior al día de hoy.' };
     }
-    if (!transporte?.patente?.trim()) {
-      return { success: false, error: MENSAJE_TRANSPORTE_REQUERIDO };
-    }
 
     await requireSolicitudAccess(profile, solicitudId);
 
@@ -656,8 +651,7 @@ export async function calendarizarSolicitudAction(
       solicitudId,
       fechaDespacho,
       profile.id,
-      profile.rol,
-      transporte
+      profile.rol
     );
     if (!result.success) return { success: false, error: result.error };
 
@@ -693,8 +687,8 @@ export async function descalendarizarSolicitudAction(solicitudId: string) {
   }
 }
 
-/** R15: `guias` = id de solicitud_vehiculo -> número de guía (obligatorio por vehículo). */
-export async function despacharSolicitudAction(solicitudId: string, guias: Record<string, string>) {
+/** Despacha con su guía, camión y conductor (obligatorios). */
+export async function despacharSolicitudAction(solicitudId: string, datos: DatosDespacho) {
   try {
     const profile = await requireProfile();
 
@@ -704,7 +698,7 @@ export async function despacharSolicitudAction(solicitudId: string, guias: Recor
 
     await requireSolicitudAccess(profile, solicitudId);
 
-    const result = await SolicitudesService.despacharSolicitud(solicitudId, profile.id, guias ?? {});
+    const result = await SolicitudesService.despacharSolicitud(solicitudId, profile.id, datos);
     if (!result.success) return { success: false, error: result.error };
 
     notificar('solicitud_despachada', solicitudId, profile.id);
@@ -774,24 +768,22 @@ export async function recibirSolicitudAction(solicitudId: string, recepcion?: Da
 export async function recalendarizarSolicitudAction(
   solicitudId: string,
   nuevaFecha: string,
-  motivo?: string | null,
-  transporte?: AsignacionTransporte | null
+  motivo?: string | null
 ) {
   try {
     const profile = await requireProfile();
     requireRole(profile, ['logistica'], 'Solo Logística puede reprogramar traslados.');
     await requireSolicitudAccess(profile, solicitudId);
 
-    const result = await SolicitudesService.recalendarizarSolicitud(solicitudId, nuevaFecha, profile.id, motivo, transporte);
+    const result = await SolicitudesService.recalendarizarSolicitud(solicitudId, nuevaFecha, profile.id, motivo);
     if (!result.success) return { success: false, error: result.error };
 
     notificar('solicitud_recalendarizada', solicitudId, profile.id, {
       fechaAnterior: result.fechaAnterior ? formatFecha(result.fechaAnterior) : null,
       motivo: motivo?.trim() || null,
-      soloTransporte: result.soloTransporte ?? false,
     });
     revalidarSolicitudes();
-    return { success: true, message: result.soloTransporte ? 'Transporte actualizado.' : 'Traslado reprogramado.' };
+    return { success: true, message: 'Traslado reprogramado.' };
   } catch (err: unknown) {
     return { success: false, error: mensajeErrorUsuario(err, 'Error inesperado') };
   }

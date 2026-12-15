@@ -7,9 +7,6 @@ import { validarMotivoCancelacion, validarRecepcion } from '@/lib/recepcion';
 import { formatFecha, formatFechaLarga, hoyISO } from '@/lib/fechas';
 import { errorFechaProgramacion, llegadaEstimada, llegaTarde } from '@/lib/calendario';
 import { ETIQUETA_FECHA_LIMITE } from '@/lib/textos';
-import SelectorCamion from '@/components/SelectorCamion';
-import { errorAsignacionTransporte } from '@/lib/transporte';
-import type { AsignacionTransporte, EmpresaTransporte } from '@/types/transportista.types';
 
 /**
  * Modales compartidos por el calendario de logística, la bandeja de
@@ -369,31 +366,23 @@ interface ReprogramarModalProps {
   fechaActual: string | null;
   /** Fecha precargada (por ejemplo, el día al que se arrastró la tarjeta). */
   fechaPropuesta?: string | null;
-  /** R10: para cambiar el camión o el transportista junto con la fecha (opcional). */
-  empresas?: EmpresaTransporte[];
-  transporteActual?: AsignacionTransporte | null;
   fechaLimite?: string | null;
   /** Días hábiles del traslado según las zonas (`diasDeTraslado`). */
   diasTraslado?: number | null;
-  onEmpresasCambiadas?: (empresas: EmpresaTransporte[]) => void;
   onCerrar: () => void;
-  onConfirmar: (nuevaFecha: string, motivo: string, transporte: AsignacionTransporte | null) => Promise<string | null>;
+  onConfirmar: (nuevaFecha: string, motivo: string) => Promise<string | null>;
 }
 
 export function ReprogramarModal({
   subtitulo,
   fechaActual,
   fechaPropuesta,
-  empresas,
-  transporteActual,
   fechaLimite = null,
   diasTraslado = null,
-  onEmpresasCambiadas,
   onCerrar,
   onConfirmar,
 }: ReprogramarModalProps) {
   const [fecha, setFecha] = useState((fechaPropuesta ?? fechaActual ?? '').slice(0, 10));
-  const [transporte, setTransporte] = useState<AsignacionTransporte | null>(transporteActual ?? null);
   const [motivo, setMotivo] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
@@ -404,15 +393,9 @@ export function ReprogramarModal({
       setError('Indica la nueva fecha de despacho.');
       return;
     }
-    // Sin camión indicado se mantiene el transporte actual.
-    const errorTransporte = empresas && transporte?.patente.trim() ? errorAsignacionTransporte(empresas, transporte) : null;
-    if (errorTransporte) {
-      setError(errorTransporte);
-      return;
-    }
     setEnviando(true);
     try {
-      const resultado = await onConfirmar(fecha, motivo.trim(), transporte?.patente.trim() ? transporte : null);
+      const resultado = await onConfirmar(fecha, motivo.trim());
       if (resultado) setError(resultado);
     } finally {
       setEnviando(false);
@@ -436,9 +419,6 @@ export function ReprogramarModal({
             onChange={(e) => setFecha(e.target.value)}
             className="w-full rounded-xl border border-neutral-300 p-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-neutral-900"
           />
-          {empresas && (
-            <p className="text-[11px] text-neutral-500 mt-1">Para cambiar solo el camión o el transportista, deja la misma fecha.</p>
-          )}
         </div>
         <AvisoPlazo dia={fecha} fechaLimite={fechaLimite} diasTraslado={diasTraslado} />
         <div>
@@ -451,16 +431,8 @@ export function ReprogramarModal({
             className="w-full rounded-xl border border-neutral-300 p-3 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-neutral-900"
           />
         </div>
-        {empresas && (
-          <SelectorCamion
-            empresas={empresas}
-            valor={transporte}
-            onCambiar={setTransporte}
-            onEmpresasCambiadas={(lista) => onEmpresasCambiadas?.(lista)}
-          />
-        )}
         <p className="text-xs text-neutral-600 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-          Se enviará un aviso urgente por correo al ejecutivo y a los jefes de local, también si solo cambia el transporte.
+          Se enviará un aviso urgente por correo al ejecutivo y a los jefes de local.
         </p>
         <MensajeError mensaje={error} />
         <Botones onCancelar={onCerrar} enviando={enviando} textoConfirmar="Reprogramar" />
@@ -486,16 +458,13 @@ interface ProgramarModalProps {
   fechaLimite: string | null;
   /** Días hábiles del traslado según las zonas (`diasDeTraslado`). */
   diasTraslado?: number | null;
-  /** R10: empresas activas con sus camiones activos. */
-  empresas: EmpresaTransporte[];
-  onEmpresasCambiadas: (empresas: EmpresaTransporte[]) => void;
   onCerrar: () => void;
-  onConfirmar: (transporte: AsignacionTransporte, fecha: string) => Promise<string | null>;
+  onConfirmar: (fecha: string) => Promise<string | null>;
 }
 
 /**
- * Programar el traslado pide la patente del camión y su transportista
- * (obligatorios, R10) y avisa si el día supera la fecha límite propuesta.
+ * Programar el traslado fija solo el día y avisa si llegaría después de la
+ * fecha límite. La guía, el camión y el conductor se indican al despachar.
  */
 export function ProgramarModal({
   subtitulo,
@@ -503,13 +472,10 @@ export function ProgramarModal({
   elegirFecha = false,
   fechaLimite,
   diasTraslado = null,
-  empresas,
-  onEmpresasCambiadas,
   onCerrar,
   onConfirmar,
 }: ProgramarModalProps) {
   const [dia, setDia] = useState(fecha);
-  const [transporte, setTransporte] = useState<AsignacionTransporte | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
   const fueraDePlazo = llegaTarde(dia, fechaLimite, diasTraslado);
@@ -521,14 +487,9 @@ export function ProgramarModal({
       setError(errorFecha);
       return;
     }
-    const errorTransporte = errorAsignacionTransporte(empresas, transporte);
-    if (errorTransporte || !transporte) {
-      setError(errorTransporte);
-      return;
-    }
     setEnviando(true);
     try {
-      const resultado = await onConfirmar(transporte, dia);
+      const resultado = await onConfirmar(dia);
       if (resultado) setError(resultado);
     } finally {
       setEnviando(false);
@@ -570,13 +531,7 @@ export function ProgramarModal({
           )}
         </div>
         <AvisoPlazo dia={dia} fechaLimite={fechaLimite} diasTraslado={diasTraslado} />
-        <SelectorCamion
-          empresas={empresas}
-          valor={transporte}
-          onCambiar={setTransporte}
-          onEmpresasCambiadas={onEmpresasCambiadas}
-          obligatorio
-        />
+        <p className="text-xs text-neutral-600">La guía, el camión y el conductor se indican al despachar.</p>
         <MensajeError mensaje={error} />
         <Botones
           onCancelar={onCerrar}

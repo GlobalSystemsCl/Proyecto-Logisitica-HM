@@ -2000,40 +2000,10 @@ describe('SolicitudesService.calendarizarSolicitud', () => {
     expect(auditoria).toHaveBeenCalled();
   });
 
-  it('should_store_company_plate_and_driver_when_scheduling_with_a_truck', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    admin.results.solicitud = [fila(minimo({ estado: 'priorizada', sucursal: 1 })), fila(null), fila(null), fila([])];
-    admin.results.camion = [fila({ conductor_nombre: 'Pedro', activo: true, transportista_id: 'tr-1', empresa: { activo: true } })];
-    const auditoria = spyRegistrarAuditoria();
-
-    const res = await SolicitudesService.calendarizarSolicitud('s-1', '2099-01-01', USUARIO_ID, 'logistica', { patente: 'abcd-12', conductorNombre: null });
-
-    expect(res).toEqual({ success: true });
-    expect(admin.callsTo('camion')).toContainEqual(['eq', 'patente', 'ABCD12']);
-    const update = admin.callsTo('solicitud').find((c) => c[0] === 'update');
-    expect(update?.[1]).toMatchObject({
-      estado: 'calendarizada',
-      transportista_id: 'tr-1',
-      patente_camion: 'ABCD12',
-      conductor_nombre: 'Pedro',
-    });
-    expect(auditoria.mock.calls[0][5]).toMatchObject({ transportista_id: 'tr-1', patente_camion: 'ABCD12' });
-  });
-
   it('should_reject_scheduling_when_assigned_to_another_logistica', async () => {
     admin.results.solicitud = [fila(minimo({ estado: 'asignada', logistica_id: 'otro' }))];
     const res = await SolicitudesService.calendarizarSolicitud('s-1', '2099-01-01', USUARIO_ID, 'logistica');
     expect(res.error).toContain('asignada a otro usuario de Logística');
-    expect(admin.callsTo('solicitud').some((c) => c[0] === 'update')).toBe(false);
-  });
-
-  it('should_reject_scheduling_when_plate_is_not_registered', async () => {
-    admin.results.solicitud = [fila(minimo({ estado: 'priorizada' }))];
-    admin.results.camion = [fila(null)];
-
-    const res = await SolicitudesService.calendarizarSolicitud('s-1', '2099-01-01', USUARIO_ID, 'logistica', { patente: 'ABCD12', conductorNombre: null });
-
-    expect(res).toEqual({ success: false, error: 'La patente ABCD-12 no está registrada. Regístrala con su empresa de transporte.' });
     expect(admin.callsTo('solicitud').some((c) => c[0] === 'update')).toBe(false);
   });
 });
@@ -2147,9 +2117,6 @@ describe('SolicitudesService.descalendarizarSolicitud', () => {
       posicion_prioridad: 2,
       fecha_tentativa_despacho: null,
       logistica_id: null,
-      transportista_id: null,
-      patente_camion: null,
-      conductor_nombre: null,
     });
     expect(auditoria).toHaveBeenCalled();
   });
@@ -2165,71 +2132,64 @@ describe('SolicitudesService.despacharSolicitud', () => {
     vi.restoreAllMocks();
   });
 
-  it('should_devolver_error_si_no_se_encuentra', async () => {
-    admin.results.solicitud = [{ data: null, error: null }];
-    const res = await SolicitudesService.despacharSolicitud('s-1', USUARIO_ID, { 'sv-1': 'G-1' });
-    expect(res.error).toBe('Solicitud no encontrada.');
-  });
+  const datos = { numeroGuia: ' GD  1 ', transporte: { patente: 'abcd-12', conductorNombre: 'Ana Soto' } };
+  const camion = () => fila({ conductor_nombre: 'Pedro', activo: true, transportista_id: 'tr-1', empresa: { activo: true } });
 
-  it('should_rechazar_estado_no_calendarizado', async () => {
-    admin.results.solicitud = [fila(minimo({ estado: 'priorizada' }))];
-    const res = await SolicitudesService.despacharSolicitud('s-1', USUARIO_ID, { 'sv-1': 'G-1' });
-    expect(res.error).toBe('Solo las solicitudes Calendarizadas pueden despacharse.');
-  });
-
-  it('should_reject_without_touching_state_when_a_vehicle_has_no_guide', async () => {
+  it('should_save_guide_and_transport_in_one_transaction_and_audit', async () => {
     admin.results.solicitud = [fila(minimo({ estado: 'calendarizada' }))];
-    admin.results.solicitud_vehiculo = [fila([{ id: 'sv-1' }, { id: 'sv-2' }])];
-    const res = await SolicitudesService.despacharSolicitud('s-1', USUARIO_ID, { 'sv-1': 'G-1' });
-    expect(res).toEqual({ success: false, error: 'Falta el número de guía de 1 vehículo: no se puede despachar sin guía.' });
-    expect(admin.callsTo('solicitud').some((c) => c[0] === 'update')).toBe(false);
-    expect(admin.callsTo('solicitud_vehiculo').some((c) => c[0] === 'update')).toBe(false);
-  });
-
-  it('should_save_guides_grouped_before_dispatching', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    admin.results.solicitud = [fila(minimo({ estado: 'calendarizada', sucursal: 1 })), fila(null), fila(null), fila([])];
-    admin.results.solicitud_vehiculo = [fila([{ id: 'sv-1' }, { id: 'sv-2' }, { id: 'sv-3' }])];
-    spyRegistrarAuditoria();
-
-    const res = await SolicitudesService.despacharSolicitud('s-1', USUARIO_ID, { 'sv-1': ' 100 ', 'sv-2': '100', 'sv-3': '200' });
-
-    expect(res).toEqual({ success: true });
-    const updates = admin.callsTo('solicitud_vehiculo').filter((c) => c[0] === 'update' || c[0] === 'in');
-    expect(updates).toEqual([
-      ['update', { numero_guia: '100' }],
-      ['in', 'id', ['sv-1', 'sv-2']],
-      ['update', { numero_guia: '200' }],
-      ['in', 'id', ['sv-3']],
-    ]);
-  });
-
-  it('should_despachar_y_renumerar_cola', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    admin.results.solicitud_vehiculo = [fila([{ id: 'sv-1' }])];
-    admin.results.solicitud = [
-      fila(minimo({ estado: 'calendarizada', sucursal: 1 })),
-      fila(null),
-      fila(null),
-      fila([]),
-    ];
+    admin.results.camion = [camion()];
+    admin.rpc.mockResolvedValueOnce({ data: '2026-12-16T12:00:00Z', error: null });
     const auditoria = spyRegistrarAuditoria();
 
-    const res = await SolicitudesService.despacharSolicitud('s-1', USUARIO_ID, { 'sv-1': 'G-1' });
-    expect(res).toEqual({ success: true });
-    const update = admin.callsTo('solicitud').find((c) => c[0] === 'update');
-    expect(update?.[1]).toMatchObject({ estado: 'en_transito', posicion_prioridad: null });
-    expect(typeof (update?.[1] as Record<string, unknown>).fecha_despacho).toBe('string');
-    expect(auditoria).toHaveBeenCalled();
+    expect(await SolicitudesService.despacharSolicitud('s-1', USUARIO_ID, datos)).toEqual({ success: true });
+    expect(admin.rpc).toHaveBeenCalledWith('fn_despachar_solicitud', {
+      p_solicitud_id: 's-1',
+      p_usuario_id: USUARIO_ID,
+      p_numero_guia: 'GD 1',
+      p_transportista_id: 'tr-1',
+      p_patente: 'ABCD12',
+      p_conductor: 'Ana Soto',
+    });
+    expect(auditoria.mock.calls[0][5]).toMatchObject({ estado: 'en_transito', numero_guia: 'GD 1', patente_camion: 'ABCD12' });
   });
 
-  it('should_devolver_error_de_bd', async () => {
-    admin.results.solicitud = [fila(minimo({ estado: 'calendarizada' })), errorResult('boom')];
-    admin.results.solicitud_vehiculo = [fila([{ id: 'sv-1' }])];
-    const res = await SolicitudesService.despacharSolicitud('s-1', USUARIO_ID, { 'sv-1': 'G-1' });
+  it('should_reject_when_request_is_missing_or_not_scheduled', async () => {
+    admin.results.solicitud = [{ data: null, error: null }, fila(minimo({ estado: 'priorizada' }))];
+    expect((await SolicitudesService.despacharSolicitud('s-1', USUARIO_ID, datos)).error).toBe('Solicitud no encontrada.');
+    expect((await SolicitudesService.despacharSolicitud('s-1', USUARIO_ID, datos)).error).toBe(
+      'Solo las solicitudes Calendarizadas pueden despacharse.'
+    );
+    expect(admin.rpc).not.toHaveBeenCalled();
+  });
+
+  it('should_reject_without_guide_transport_driver_or_registered_plate', async () => {
+    const despachar = (d: Partial<typeof datos> | { transporte: null }) =>
+      SolicitudesService.despacharSolicitud('s-1', USUARIO_ID, { ...datos, ...d });
+    admin.results.solicitud = Array.from({ length: 3 }, () => fila(minimo({ estado: 'calendarizada' })));
+    admin.results.camion = [
+      fila({ conductor_nombre: null, activo: true, transportista_id: 'tr-1', empresa: { activo: true } }),
+      fila(null),
+    ];
+
+    expect((await despachar({ numeroGuia: ' ' })).error).toContain('Indica el número de guía');
+    expect((await despachar({ transporte: null })).error).toContain('Indica la patente');
+    expect((await despachar({ transporte: { patente: 'ABCD12', conductorNombre: '' } })).error).toContain('conductor');
+    expect((await despachar({})).error).toContain('no está registrada');
+    expect(admin.rpc).not.toHaveBeenCalled();
+  });
+
+  it('should_return_support_code_without_auditing_when_database_fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    admin.results.solicitud = [fila(minimo({ estado: 'calendarizada' }))];
+    admin.results.camion = [camion()];
+    admin.rpc.mockResolvedValueOnce({ data: null, error: { message: 'boom' } });
+    const auditoria = spyRegistrarAuditoria();
+
+    const res = await SolicitudesService.despacharSolicitud('s-1', USUARIO_ID, datos);
     expect(res.success).toBe(false);
     expect(res.error).toMatch(/código de soporte/);
     expect(res.error).not.toContain('boom');
+    expect(auditoria).not.toHaveBeenCalled();
   });
 });
 
@@ -2255,49 +2215,29 @@ describe('SolicitudesService.cancelarDespacharSolicitud', () => {
     expect(res.error).toBe('Solo las solicitudes En Tránsito pueden volver a Calendarizadas.');
   });
 
-  it('should_volver_a_calendarizada_y_auditar', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
+  it('should_revert_through_rpc_and_audit_previous_transport', async () => {
     admin.results.solicitud = [
-      fila(minimo({ estado: 'en_transito', fecha_despacho: '2026-01-01' })),
-      fila(null),
+      fila(minimo({ estado: 'en_transito', fecha_inicio_transito: '2026-01-01T10:00:00Z', patente_camion: 'ABCD12' })),
     ];
+    admin.rpc.mockResolvedValueOnce({ data: null, error: null });
     const auditoria = spyRegistrarAuditoria();
 
-    const res = await SolicitudesService.cancelarDespacharSolicitud('s-1', USUARIO_ID);
-    expect(res).toEqual({ success: true });
-    const update = admin.callsTo('solicitud').find((c) => c[0] === 'update');
-    expect(update?.[1]).toEqual({
-      estado: 'calendarizada',
-      fecha_despacho: null,
-      fecha_inicio_transito: null,
-      posicion_prioridad: null,
-    });
-    expect(auditoria).toHaveBeenCalled();
-  });
-
-  it('should_clear_transit_start_and_keep_scheduled_date_when_dispatch_is_reverted', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    admin.results.solicitud = [
-      fila(minimo({
-        estado: 'en_transito',
-        fecha_despacho: '2026-01-01T10:00:00Z',
-        fecha_inicio_transito: '2026-01-01T10:00:00Z',
-        fecha_tentativa_despacho: '2026-01-01',
-      })),
-      fila(null),
-    ];
-    const auditoria = spyRegistrarAuditoria();
-
-    await SolicitudesService.cancelarDespacharSolicitud('s-1', USUARIO_ID);
-
-    const update = admin.callsTo('solicitud').find((c) => c[0] === 'update');
-    expect(update?.[1]).toMatchObject({ fecha_inicio_transito: null });
-    expect(update?.[1]).not.toHaveProperty('fecha_tentativa_despacho');
+    expect(await SolicitudesService.cancelarDespacharSolicitud('s-1', USUARIO_ID)).toEqual({ success: true });
+    expect(admin.rpc).toHaveBeenCalledWith('fn_revertir_despacho_solicitud', { p_solicitud_id: 's-1' });
     expect(auditoria).toHaveBeenCalledWith(
       USUARIO_ID, 'solicitud', 's-1', 'despacho',
-      expect.objectContaining({ fecha_inicio_transito: '2026-01-01T10:00:00Z' }),
-      expect.objectContaining({ fecha_inicio_transito: null })
+      expect.objectContaining({ fecha_inicio_transito: '2026-01-01T10:00:00Z', patente_camion: 'ABCD12' }),
+      expect.objectContaining({ estado: 'calendarizada', fecha_inicio_transito: null })
     );
+  });
+
+  it('should_not_audit_when_database_fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    admin.results.solicitud = [fila(minimo({ estado: 'en_transito' }))];
+    admin.rpc.mockResolvedValueOnce({ data: null, error: { message: 'boom' } });
+    const auditoria = spyRegistrarAuditoria();
+    expect((await SolicitudesService.cancelarDespacharSolicitud('s-1', USUARIO_ID)).success).toBe(false);
+    expect(auditoria).not.toHaveBeenCalled();
   });
 });
 

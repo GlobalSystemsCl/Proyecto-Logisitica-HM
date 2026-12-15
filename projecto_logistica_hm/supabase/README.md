@@ -107,6 +107,7 @@ Se aplicó con la versión `20261013150000`, la misma de `brecha_011_trigger_veh
 | 37 | `20261123120000_sucursal_activa.sql` | Bajo: columna `sucursal.activa` (por defecto true). Eliminar una sucursal con datos ahora la desactiva. **Aplicarla antes de desplegar el código** (desactivar escribe en la columna nueva). Después, volver a ejecutar `scripts/01_alinear_historial_migraciones.sql` |
 | 38 | `20261215120000_un_vehiculo_por_solicitud.sql` | Bajo: trigger `tr_validar_un_vehiculo_por_solicitud` (cada solicitud nueva lleva un vehículo; no toca las antiguas), impide pedir o volver a trasladar un vehículo con un traslado interno activo, y permite cancelar traslados `pendiente`. Se puede aplicar antes o después del código; sin ella, cancelar un traslado pendiente da error. Después, volver a ejecutar `scripts/01_alinear_historial_migraciones.sql` |
 | 39 | `20261215130000_evento_ocupado_hasta_regreso.sql` | Bajo: el vehículo de un evento sigue reservado al recibirse y `fn_registrar_regreso_evento` lo libera en la sucursal indicada. Sin ella, "Registrar regreso" da error. Después, volver a ejecutar `scripts/01_alinear_historial_migraciones.sql` |
+| 40 | `20261216120000_guia_despacho.sql` | Medio: crea `guia_despacho` y las funciones que despachan y revierten el despacho; quita el camión a las solicitudes que aún no salen. Aplicarla **antes** de publicar el código: sin ella, "Despachar" y "Revertir despacho" dan error. Después, volver a ejecutar `scripts/01_alinear_historial_migraciones.sql` |
 
 ## Historial de migraciones (brecha 015)
 

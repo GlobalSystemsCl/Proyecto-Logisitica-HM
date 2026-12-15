@@ -22,46 +22,15 @@ export function coincideEmpresa(empresa: EmpresaTransporte, busqueda: string): b
   );
 }
 
-/** Máximo de camiones sugeridos al buscar en el selector. */
-export const MAX_SUGERENCIAS_CAMION = 8;
-
-/**
- * Camiones (con su empresa) para el buscador del selector de transporte: por
- * patente (con o sin guion), nombre de la empresa, RUT (con o sin puntos ni
- * guion) o transportista habitual. Sin texto, los primeros de la lista.
- */
-export function filtrarCamiones(
-  empresas: EmpresaTransporte[],
-  busqueda: string,
-  max = MAX_SUGERENCIAS_CAMION
-): Array<{ empresa: EmpresaTransporte; camion: Camion }> {
-  const texto = plano(busqueda);
-  const soloRut = texto.replace(/[^0-9k]/g, '');
-  const soloPatente = normalizarPatente(busqueda);
-  const resultado: Array<{ empresa: EmpresaTransporte; camion: Camion }> = [];
-  for (const empresa of empresas) {
-    const coincideLaEmpresa =
-      !texto ||
-      plano(empresa.nombre).includes(texto) ||
-      (soloRut.length >= 3 && empresa.rut.toLowerCase().replace(/[^0-9k]/g, '').includes(soloRut));
-    for (const camion of empresa.camiones) {
-      const coincide =
-        coincideLaEmpresa ||
-        (soloPatente.length >= 2 && camion.patente.includes(soloPatente)) ||
-        plano(camion.conductor_nombre ?? '').includes(texto);
-      if (coincide) resultado.push({ empresa, camion });
-      if (resultado.length >= max) return resultado;
-    }
-  }
-  return resultado;
-}
+/** Máximo de empresas sugeridas al buscar en el selector. */
+export const MAX_SUGERENCIAS_EMPRESA = 8;
 
 /** Empresas que coinciden con la búsqueda; con `soloActivas`, oculta las inactivas. */
 export function filtrarEmpresas(empresas: EmpresaTransporte[], busqueda: string, soloActivas = false): EmpresaTransporte[] {
   return empresas.filter((e) => (!soloActivas || e.activo) && coincideEmpresa(e, busqueda));
 }
 
-/** Empresas activas con sus camiones activos: lo que se ofrece al programar. */
+/** Empresas activas con sus camiones activos: lo que se ofrece al despachar. */
 export function empresasParaProgramar(empresas: EmpresaTransporte[]): EmpresaTransporte[] {
   return empresas.filter((e) => e.activo).map((e) => ({ ...e, camiones: e.camiones.filter((c) => c.activo) }));
 }
@@ -110,7 +79,7 @@ export function coincideTransporte(
 
 /**
  * Error del formulario de transporte antes de enviarlo, o null si está
- * completo: patente registrada (activa) y transportista indicado.
+ * completo: patente registrada (activa) y conductor indicado.
  */
 export function errorAsignacionTransporte(
   empresas: EmpresaTransporte[],
@@ -124,15 +93,15 @@ export function errorAsignacionTransporte(
     if (validarPatente(valor.patente)) return 'Elige el camión de la lista: búscalo por patente, empresa o RUT.';
     return 'La patente no está registrada: regístrala con su empresa antes de continuar.';
   }
-  if (!opciones.conductorOpcional && !valor.conductorNombre?.trim()) return 'Indica el nombre del transportista que maneja el camión.';
+  if (!opciones.conductorOpcional && !valor.conductorNombre?.trim()) return 'Indica el nombre del conductor del camión.';
   return null;
 }
 
 /**
  * Empresas por RUT (con o sin puntos ni guion) o nombre, para el primer paso
- * del selector de traslados internos. Sin texto, ninguna.
+ * del selector de transporte. Sin texto, ninguna.
  */
-export function buscarEmpresasPorRut(empresas: EmpresaTransporte[], busqueda: string, max = MAX_SUGERENCIAS_CAMION): EmpresaTransporte[] {
+export function buscarEmpresasPorRut(empresas: EmpresaTransporte[], busqueda: string, max = MAX_SUGERENCIAS_EMPRESA): EmpresaTransporte[] {
   const texto = plano(busqueda);
   if (!texto) return [];
   const soloRut = texto.replace(/[^0-9k]/g, '');
