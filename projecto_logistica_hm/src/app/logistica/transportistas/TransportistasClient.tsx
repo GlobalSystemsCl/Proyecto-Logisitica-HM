@@ -6,13 +6,15 @@ import { Building2, Loader2, Plus, Search, Truck } from 'lucide-react';
 import {
   actualizarCamionAction,
   actualizarEmpresaTransporteAction,
+  buscarGuiasAction,
   crearCamionAction,
   crearTransportistaAction,
 } from '@/app/actions/transportistas.actions';
 import { formatearRut, validarRut } from '@/lib/rut';
 import { formatearPatente, validarPatente } from '@/lib/patente';
 import { filtrarEmpresas } from '@/lib/transporte';
-import type { Camion, EmpresaTransporte } from '@/types/transportista.types';
+import { BuscadorGuias, GuiasDeEmpresa } from './GuiasTransporte';
+import type { Camion, EmpresaTransporte, ResultadoGuias } from '@/types/transportista.types';
 
 interface Props {
   empresas: EmpresaTransporte[];
@@ -25,8 +27,9 @@ const BTN = 'inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold ro
 
 /**
  * R10: empresas de transporte (nombre y RUT) y sus camiones (patente y
- * transportista habitual). Una empresa o camión inactivo no se ofrece al
- * programar, pero conserva su historial.
+ * transportista habitual), con las guías que ha llevado cada una y un buscador
+ * por número de guía. Una empresa o camión inactivo no se ofrece al despachar,
+ * pero conserva su historial.
  */
 export default function TransportistasClient({ empresas }: Props) {
   const router = useRouter();
@@ -34,6 +37,29 @@ export default function TransportistasClient({ empresas }: Props) {
   const [verInactivas, setVerInactivas] = useState(false);
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ tipo: 'success' | 'error'; mensaje: string } | null>(null);
+
+  const [numeroGuia, setNumeroGuia] = useState('');
+  const [buscandoGuia, setBuscandoGuia] = useState(false);
+  const [guias, setGuias] = useState<ResultadoGuias | null>(null);
+
+  async function buscarGuia(numero: string) {
+    if (!numero.trim() || buscandoGuia) return;
+    setBuscandoGuia(true);
+    try {
+      setGuias(await buscarGuiasAction({ numero }));
+    } catch {
+      setGuias({ success: false, error: 'No se pudieron buscar las guías. Inténtalo de nuevo.' });
+    } finally {
+      setBuscandoGuia(false);
+    }
+  }
+
+  /** Desde una empresa: muestra la guía con todas sus empresas y vehículos. */
+  function verGuia(numero: string) {
+    setNumeroGuia(numero);
+    void buscarGuia(numero);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
 
   const visibles = useMemo(() => filtrarEmpresas(empresas, busqueda, !verInactivas), [empresas, busqueda, verInactivas]);
 
@@ -60,8 +86,8 @@ export default function TransportistasClient({ empresas }: Props) {
       <header className="space-y-1">
         <h1 className="text-2xl font-bold text-neutral-900">Empresas de transporte</h1>
         <p className="text-sm text-neutral-500">
-          Registra cada empresa con su RUT y sus camiones con la patente y el transportista habitual. Al programar un
-          traslado se elige la patente del camión.
+          Registra cada empresa con su RUT y sus camiones con la patente y el transportista habitual. Aquí también
+          ves las guías que ha llevado cada empresa.
         </p>
       </header>
 
@@ -77,6 +103,18 @@ export default function TransportistasClient({ empresas }: Props) {
       )}
 
       <NuevaEmpresa ocupado={ocupado === 'nueva'} onCrear={(nombre, rut) => ejecutar('nueva', () => crearTransportistaAction(nombre, rut), 'Empresa registrada.')} />
+
+      <BuscadorGuias
+        termino={numeroGuia}
+        onTermino={setNumeroGuia}
+        onBuscar={() => buscarGuia(numeroGuia)}
+        onLimpiar={() => {
+          setNumeroGuia('');
+          setGuias(null);
+        }}
+        buscando={buscandoGuia}
+        resultado={guias}
+      />
 
       <div className="flex flex-col sm:flex-row sm:items-center gap-3">
         <div className="relative flex-1">
@@ -101,7 +139,7 @@ export default function TransportistasClient({ empresas }: Props) {
       ) : (
         <ul className="space-y-4">
           {visibles.map((e) => (
-            <TarjetaEmpresa key={e.id} empresa={e} ocupado={ocupado} ejecutar={ejecutar} />
+            <TarjetaEmpresa key={e.id} empresa={e} ocupado={ocupado} ejecutar={ejecutar} onVerGuia={verGuia} />
           ))}
         </ul>
       )}
@@ -166,7 +204,9 @@ function TarjetaEmpresa({
   empresa,
   ocupado,
   ejecutar,
+  onVerGuia,
 }: {
+  onVerGuia: (numero: string) => void;
   empresa: EmpresaTransporte;
   ocupado: string | null;
   ejecutar: (clave: string, fn: () => Promise<Resultado>, exito: string) => Promise<boolean>;
@@ -279,6 +319,8 @@ function TarjetaEmpresa({
           <Truck className="w-3 h-3" /> Agregar camión
         </button>
       </form>
+
+      <GuiasDeEmpresa empresaId={empresa.id} onVerGuia={onVerGuia} />
     </li>
   );
 }

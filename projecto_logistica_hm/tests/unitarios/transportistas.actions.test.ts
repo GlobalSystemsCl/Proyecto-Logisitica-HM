@@ -8,6 +8,7 @@ const listarEmpresas = vi.fn();
 const actualizarEmpresa = vi.fn();
 const crearCamion = vi.fn();
 const actualizarCamion = vi.fn();
+const buscarGuias = vi.fn();
 const revalidatePath = vi.fn();
 
 vi.mock('next/cache', () => ({ revalidatePath: (p: string) => revalidatePath(p) }));
@@ -20,6 +21,7 @@ vi.mock('@/services/transportista.service', () => ({
     listarActivos: () => listarActivos(),
     crear: (...a: unknown[]) => crear(...a),
     listarEmpresas: () => listarEmpresas(),
+    buscarGuias: (...a: unknown[]) => buscarGuias(...a),
     actualizarEmpresa: (...a: unknown[]) => actualizarEmpresa(...a),
     crearCamion: (...a: unknown[]) => crearCamion(...a),
     actualizarCamion: (...a: unknown[]) => actualizarCamion(...a),
@@ -29,6 +31,7 @@ vi.mock('@/services/transportista.service', () => ({
 const {
   actualizarCamionAction,
   actualizarEmpresaTransporteAction,
+  buscarGuiasAction,
   crearCamionAction,
   crearTransportistaAction,
   getTransportistasAction,
@@ -139,5 +142,20 @@ describe('actualizarCamionAction', () => {
     actualizarCamion.mockResolvedValue({ success: true });
     expect(await actualizarCamionAction('c1', { conductorNombre: 'Ana' })).toEqual({ success: true });
     expect(actualizarCamion).toHaveBeenCalledWith('c1', { conductorNombre: 'Ana' });
+  });
+});
+
+describe('buscarGuiasAction', () => {
+  it('should_search_when_user_is_logistica', async () => {
+    getCurrentUserProfile.mockResolvedValue(perfil('logistica'));
+    buscarGuias.mockResolvedValue({ success: true, despachos: [], hayMas: false });
+    expect((await buscarGuiasAction({ numero: '12' })).success).toBe(true);
+    expect(buscarGuias).toHaveBeenCalledWith({ numero: '12' });
+  });
+
+  it('should_reject_when_user_is_jefe_local', async () => {
+    getCurrentUserProfile.mockResolvedValue(perfil('jefe_local'));
+    expect((await buscarGuiasAction({ numero: '12' })).success).toBe(false);
+    expect(buscarGuias).not.toHaveBeenCalled();
   });
 });

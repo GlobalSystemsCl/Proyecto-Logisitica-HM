@@ -227,9 +227,10 @@ export const DASHBOARD_CARDS: DashboardCard[] = [
     tituloPorRol: {
       logistica: 'Administra aquí las empresas de transporte y sus camiones',
     },
-    descripcion: 'Empresas de transporte con su RUT y sus camiones, con la patente y el transportista habitual.',
+    descripcion: 'Empresas de transporte con su RUT y sus camiones, con la patente y el transportista habitual, y las guías que han llevado.',
     acciones: [
       'Registrar una empresa con su RUT',
+      'Buscar una guía por su número',
       'Agregar camiones con su patente y transportista',
       'Desactivar empresas o camiones que ya no se usan',
     ],

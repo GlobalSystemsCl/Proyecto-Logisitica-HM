@@ -2,12 +2,19 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { mensajeErrorUsuario } from '@/lib/errores';
 import { normalizarRut } from '@/lib/rut';
 import { formatearPatente, normalizarPatente, validarPatente } from '@/lib/patente';
+import { escaparPatronLike } from '@/lib/busqueda';
+import { codigoSolicitud, codigoTraslado } from '@/lib/codigoSolicitud';
+import { normalizarGuia } from '@/lib/guiaDespacho';
+import { etiquetaVehiculo } from '@/lib/vehiculo';
+import type { VehiculoAsociado } from '@/types/sucursal.types';
 import type {
   AsignacionTransporte,
   Camion,
   DatosTransporte,
   EmpresaTransporte,
+  ResultadoGuias,
   Transportista,
+  TransportistaResumen,
 } from '@/types/transportista.types';
 
 /** Largo del nombre que acepta la BD (`transportista_nombre_largo`). */
@@ -27,6 +34,37 @@ export function validarConductor(nombre: string | null | undefined): string | nu
   return limpio.length < 3 || limpio.length > 120
     ? 'El nombre del transportista debe tener entre 3 y 120 caracteres.'
     : null;
+}
+
+/** Despachos que trae como máximo una búsqueda de guías. */
+export const LIMITE_GUIAS = 100;
+
+const GUIA_SELECT = `id, numero, patente_camion, conductor_nombre, fecha_despacho, anulada_en,
+  empresa:transportista_id(id, nombre, rut),
+  solicitud:solicitud_id(id, sucursal, numero, codigo_sucursal, titulo_evento,
+    destino:sucursal!solicitud_sucursal_destino_fkey(nombre),
+    vehiculos:solicitud_vehiculo(vehiculo(chasis, patente, marca, modelo, anio))),
+  traslado:traslado_id(id, numero,
+    destino:sucursal!traslado_interno_destino_id_fkey(nombre),
+    vehiculos:traslado_interno_vehiculo(vehiculo(chasis, patente, marca, modelo, anio)))`;
+
+interface MovimientoGuia {
+  id: string;
+  numero: number | null;
+  destino: { nombre: string | null } | null;
+  vehiculos: Array<{ vehiculo: VehiculoAsociado | null }> | null;
+}
+
+interface FilaGuia {
+  id: string;
+  numero: string;
+  patente_camion: string | null;
+  conductor_nombre: string | null;
+  fecha_despacho: string;
+  anulada_en: string | null;
+  empresa: TransportistaResumen;
+  solicitud: (MovimientoGuia & { sucursal: number | null; codigo_sucursal: string | null; titulo_evento: string | null }) | null;
+  traslado: MovimientoGuia | null;
 }
 
 export const MENSAJE_TRANSPORTISTA_REQUERIDO = 'Elige la empresa de transporte.';
@@ -117,6 +155,49 @@ export class TransportistaService {
     } catch (err) {
       console.error('Error en listarEmpresas:', err);
       return [];
+    }
+  }
+
+  /**
+   * Guías de despacho por número (o parte de él) y/o por empresa, de la más
+   * reciente a la más antigua. Incluye las anuladas, marcadas como tales.
+   */
+  static async buscarGuias(filtro: { numero?: string; transportistaId?: string }): Promise<ResultadoGuias> {
+    const numero = normalizarGuia(filtro.numero);
+    if (!numero && !filtro.transportistaId) return { success: false, error: 'Escribe un número de guía.' };
+    try {
+      let consulta = createAdminClient().from('guia_despacho').select(GUIA_SELECT);
+      if (numero) consulta = consulta.ilike('numero', `%${escaparPatronLike(numero)}%`);
+      if (filtro.transportistaId) consulta = consulta.eq('transportista_id', filtro.transportistaId);
+      const { data, error } = await consulta
+        .order('fecha_despacho', { ascending: false })
+        .order('id', { ascending: true })
+        .limit(LIMITE_GUIAS + 1);
+      if (error) return { success: false, error: mensajeErrorUsuario(error, 'No se pudieron buscar las guías.') };
+
+      const filas = (data ?? []) as unknown as FilaGuia[];
+      const despachos = filas.slice(0, LIMITE_GUIAS).flatMap((g) => {
+        const movimiento = g.solicitud ?? g.traslado;
+        if (!movimiento) return [];
+        return [{
+          id: g.id,
+          numero: g.numero,
+          empresa: g.empresa,
+          tipo: g.solicitud ? ('solicitud' as const) : ('traslado' as const),
+          entidadId: movimiento.id,
+          codigo: g.solicitud ? codigoSolicitud(g.solicitud) : codigoTraslado(movimiento),
+          vehiculo:
+            (movimiento.vehiculos ?? []).map((v) => (v.vehiculo ? etiquetaVehiculo(v.vehiculo) : null)).filter(Boolean).join(', ') || null,
+          destino: movimiento.destino?.nombre ?? g.solicitud?.titulo_evento ?? null,
+          patente: g.patente_camion,
+          conductor: g.conductor_nombre,
+          fecha: g.fecha_despacho,
+          anulada: g.anulada_en !== null,
+        }];
+      });
+      return { success: true, despachos, hayMas: filas.length > LIMITE_GUIAS };
+    } catch (err: unknown) {
+      return { success: false, error: mensajeErrorUsuario(err, 'Error inesperado al buscar las guías.') };
     }
   }
 

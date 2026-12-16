@@ -400,9 +400,16 @@ export const PREGUNTAS_FAQ: readonly PreguntaFaq[] = [
   {
     vista: 'transportistas',
     roles: OPERAN_TRASLADOS,
+    pregunta: '¿Cómo busco una guía de despacho o veo las guías de una empresa?',
+    respuesta:
+      'En "Transportistas" escribe el número de guía (o una parte) y usa "Buscar guía": verás todas las empresas que la usaron y los vehículos que llevó, con su solicitud o traslado. Para ver las guías de una empresa, usa "Ver guías" en su tarjeta. Una empresa puede tener muchas guías y un mismo número puede estar en varias empresas. La guía se registra sola al despachar; si el despacho se revirtió, aparece como anulada.',
+  },
+  {
+    vista: 'transportistas',
+    roles: OPERAN_TRASLADOS,
     pregunta: '¿Puedo borrar una empresa o un camión?',
     respuesta:
-      'No se borran, porque quedan en el historial de los traslados. Usa "Desactivar": deja de ofrecerse al programar y puedes volver a activarlo cuando quieras. Con "Mostrar inactivas" las vuelves a ver.',
+      'No se borran, porque quedan en el historial de los traslados. Usa "Desactivar": deja de ofrecerse al despachar y puedes volver a activarlo cuando quieras. Con "Mostrar inactivas" las vuelves a ver.',
   },
 
   // ---------- Reportes ----------

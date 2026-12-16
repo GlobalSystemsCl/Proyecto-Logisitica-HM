@@ -4,7 +4,7 @@ import { requireProfile, requireRole } from '@/lib/auth/guards';
 import { mensajeErrorUsuario } from '@/lib/errores';
 import { TransportistaService } from '@/services/transportista.service';
 import { revalidatePath } from 'next/cache';
-import type { EmpresaTransporte, Transportista } from '@/types/transportista.types';
+import type { EmpresaTransporte, ResultadoGuias, Transportista } from '@/types/transportista.types';
 
 const MENSAJE_SOLO_LOGISTICA = 'Solo Logística o el Administrador gestionan transportistas.';
 
@@ -44,6 +44,17 @@ export async function listarEmpresasTransporteAction(): Promise<EmpresaTransport
   } catch (err: unknown) {
     console.error('Error en listarEmpresasTransporteAction:', err);
     return [];
+  }
+}
+
+/** Guías de despacho por número y/o empresa (pantalla Empresas de transporte). */
+export async function buscarGuiasAction(filtro: { numero?: string; transportistaId?: string }): Promise<ResultadoGuias> {
+  try {
+    const profile = await requireProfile();
+    requireRole(profile, ['logistica', 'administrador'], MENSAJE_SOLO_LOGISTICA);
+    return await TransportistaService.buscarGuias(filtro);
+  } catch (err: unknown) {
+    return { success: false, error: mensajeErrorUsuario(err, 'Error inesperado al buscar las guías.') };
   }
 }
 

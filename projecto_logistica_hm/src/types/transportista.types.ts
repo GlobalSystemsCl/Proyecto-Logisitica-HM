@@ -54,3 +54,31 @@ export interface DatosDespacho {
   numeroGuia: string;
   transporte: AsignacionTransporte | null;
 }
+
+/**
+ * Un vehículo despachado con una guía (fila de `guia_despacho`). Empresas y
+ * guías se relacionan muchos a muchos por estas filas: una empresa tiene
+ * muchas guías y un mismo número puede repetirse en varias empresas.
+ */
+export interface DespachoGuia {
+  id: string;
+  numero: string;
+  empresa: TransportistaResumen;
+  tipo: 'solicitud' | 'traslado';
+  /** Id de la solicitud o del traslado interno. */
+  entidadId: string;
+  /** N° visible: "101-15" o "T-15". */
+  codigo: string;
+  vehiculo: string | null;
+  /** Sucursal de destino o nombre del evento. */
+  destino: string | null;
+  patente: string | null;
+  conductor: string | null;
+  fecha: string;
+  /** El despacho se revirtió: el vehículo no salió con esta guía. */
+  anulada: boolean;
+}
+
+export type ResultadoGuias =
+  | { success: true; despachos: DespachoGuia[]; hayMas: boolean }
+  | { success: false; error: string };

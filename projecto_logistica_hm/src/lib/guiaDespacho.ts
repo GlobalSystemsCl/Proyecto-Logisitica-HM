@@ -9,6 +9,8 @@
  * Funciones puras: no tocan la BD ni React.
  */
 
+import type { DespachoGuia, TransportistaResumen } from '@/types/transportista.types';
+
 /** Debe coincidir con el check de la migración 20261111120000. */
 export const MAX_LARGO_GUIA = 40;
 
@@ -28,4 +30,27 @@ export function errorNumeroGuia(valor: string | null | undefined): string | null
 /** Guías distintas de un grupo de vehículos, para mostrar: "1001, 1002" o "". */
 export function guiasTexto(vehiculos: Array<{ numero_guia?: string | null }>): string {
   return [...new Set(vehiculos.map((v) => normalizarGuia(v.numero_guia)).filter(Boolean))].join(', ');
+}
+
+/** Una guía con todas las empresas que la usaron y los vehículos que llevó. */
+export interface GuiaAgrupada {
+  numero: string;
+  empresas: TransportistaResumen[];
+  despachos: DespachoGuia[];
+}
+
+/**
+ * Agrupa los despachos por número de guía (sin distinguir mayúsculas),
+ * conservando el orden en que llegan. Cada empresa aparece una vez por guía.
+ */
+export function agruparGuias(despachos: DespachoGuia[]): GuiaAgrupada[] {
+  const grupos = new Map<string, GuiaAgrupada>();
+  for (const d of despachos) {
+    const clave = normalizarGuia(d.numero).toLowerCase();
+    const grupo = grupos.get(clave) ?? { numero: normalizarGuia(d.numero), empresas: [], despachos: [] };
+    grupos.set(clave, grupo);
+    grupo.despachos.push(d);
+    if (!grupo.empresas.some((e) => e.id === d.empresa.id)) grupo.empresas.push(d.empresa);
+  }
+  return [...grupos.values()];
 }

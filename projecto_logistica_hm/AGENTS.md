@@ -70,6 +70,7 @@ Convenciones de test (ver `tests/plan_maestro_testing.md`):
 ## Transporte
 
 - `public.transportista` es la **empresa** de transporte (nombre y RUT); sus camiones están en `camion`. Las patentes se guardan con `normalizarPatente` y se muestran con `formatearPatente` (`lib/patente.ts`). Empresas y camiones no se borran: se desactivan.
+- Empresas y guías se relacionan **muchos a muchos** a través de `guia_despacho` (una fila por vehículo despachado): una empresa tiene muchas guías y un número puede estar en varias empresas. No hay tabla de guías aparte ni número único. Un vehículo viaja con **una sola** empresa y un solo camión a la vez (decisión 2026-12-16): una guía vigente por solicitud o traslado (índices únicos `guia_despacho_*_vigente_idx`). Se consultan con `TransportistaService.buscarGuias` (por número y/o empresa) y se agrupan con `agruparGuias` (`lib/guiaDespacho.ts`); las anuladas se muestran marcadas.
 - Despachar (solicitudes y traslados internos) recibe `AsignacionTransporte` (empresa, patente y conductor) y el servidor la valida con `TransportistaService.resolverTransporte`: empresa activa y, si hay patente, camión activo de esa empresa. Toda pantalla que muestre el transporte debe funcionar sin patente ni conductor.
 - El formulario de despacho usa `SelectorTransporteEmpresa`: empresa por nombre o RUT → camión de esa empresa → conductor (de `conductoresDeEmpresa` u otro escrito a mano).
 

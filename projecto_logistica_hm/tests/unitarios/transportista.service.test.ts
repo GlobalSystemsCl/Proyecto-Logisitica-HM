@@ -7,7 +7,7 @@ vi.mock('@/lib/supabase/admin', () => ({
   createAdminClient: () => admin,
 }));
 
-const { TransportistaService, MENSAJE_TRANSPORTISTA_INVALIDO, MENSAJE_TRANSPORTISTA_REQUERIDO, limpiarConductor, validarConductor } =
+const { TransportistaService, LIMITE_GUIAS, MENSAJE_TRANSPORTISTA_INVALIDO, MENSAJE_TRANSPORTISTA_REQUERIDO, limpiarConductor, validarConductor } =
   await import('@/services/transportista.service');
 
 beforeEach(() => {
@@ -213,5 +213,43 @@ describe('TransportistaService.resolverTransporte', () => {
     expect(await resolver()).toMatchObject({ error: 'La patente ABCD-12 no está registrada. Regístrala con su empresa de transporte.' });
     expect(await resolver()).toMatchObject({ error: 'El camión ABCD-12 o su empresa están desactivados.' });
     expect(await resolver()).toMatchObject({ error: 'El camión ABCD-12 pertenece a otra empresa de transporte.' });
+  });
+});
+
+describe('TransportistaService.buscarGuias', () => {
+  const base = { patente_camion: null, conductor_nombre: null, fecha_despacho: '2026-12-15T12:00:00Z', anulada_en: null, solicitud: null, traslado: null };
+  const auto = { chasis: 'CH1', patente: null, marca: 'Baic', modelo: 'X35', anio: 2026 };
+  const empresa = (id: string) => ({ id, nombre: id, rut: '76543210-3' });
+
+  it('should_return_requests_and_transfers_of_every_company_when_searching_by_number', async () => {
+    admin.results.guia_despacho = [fila([
+      { ...base, id: 'g1', numero: 'G_1', empresa: empresa('a'), solicitud: { id: 's1', sucursal: 101, codigo_sucursal: '101', numero: 15, titulo_evento: null, destino: { nombre: 'Sur' }, vehiculos: [{ vehiculo: auto }] } },
+      { ...base, id: 'g2', numero: 'G_1', empresa: empresa('b'), anulada_en: '2026-12-15T13:00:00Z', traslado: { id: 't1', numero: 7, destino: { nombre: 'Norte' }, vehiculos: [] } },
+    ])];
+
+    const r = await TransportistaService.buscarGuias({ numero: ' G_1 ' });
+
+    expect(r).toMatchObject({ success: true, hayMas: false, despachos: [
+      { tipo: 'solicitud', codigo: '101-15', destino: 'Sur', vehiculo: 'Baic X35', anulada: false, empresa: { id: 'a' } },
+      { tipo: 'traslado', codigo: 'T-7', vehiculo: null, anulada: true, empresa: { id: 'b' } },
+    ] });
+    expect(admin.callsTo('guia_despacho')).toContainEqual(['ilike', 'numero', '%G\\_1%']);
+  });
+
+  it('should_filter_by_company_and_tell_when_there_are_more', async () => {
+    const s = { id: 's1', sucursal: 101, codigo_sucursal: '101', numero: 1, titulo_evento: 'Expo', destino: null, vehiculos: null };
+    admin.results.guia_despacho = [fila(Array.from({ length: LIMITE_GUIAS + 1 }, (_, i) => ({ ...base, id: String(i), numero: '1', empresa: empresa('a'), solicitud: s })))];
+    const r = await TransportistaService.buscarGuias({ transportistaId: 'a' });
+    expect(r.success && r.hayMas && r.despachos.length).toBe(LIMITE_GUIAS);
+    expect(r.success && r.despachos[0].destino).toBe('Expo');
+    expect(admin.callsTo('guia_despacho')).toContainEqual(['eq', 'transportista_id', 'a']);
+  });
+
+  it('should_not_query_without_filters_and_report_database_errors', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect((await TransportistaService.buscarGuias({ numero: '  ' })).success).toBe(false);
+    expect(admin.callsTo('guia_despacho')).toHaveLength(0);
+    admin.results.guia_despacho = [{ data: null, error: { message: 'x' } }];
+    expect((await TransportistaService.buscarGuias({ numero: '1' })).success).toBe(false);
   });
 });
