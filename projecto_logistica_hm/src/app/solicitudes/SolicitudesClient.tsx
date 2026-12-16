@@ -69,6 +69,7 @@ import { errorFechaMinimaEntrega, fechaMinimaEntrega, zonasPorSucursal } from '@
 import { mensajeVehiculoOcupado } from '@/lib/vehiculoOcupado';
 import { ACEPTA_DOCUMENTOS, TEXTO_FORMATOS_DOCUMENTO, revisarArchivoElegido } from '@/lib/archivos';
 import { useConfirmacion } from '@/components/Confirmacion';
+import AbrirSolicitudDesdeUrl from '@/components/AbrirSolicitudDesdeUrl';
 import { esClicEnControl } from '@/components/FilaAbreDetalle';
 
 /**
@@ -81,7 +82,7 @@ const estadoConfig: Record<EstadoSolicitud, { label: string; color: string }> = 
   pendiente: { label: 'Pendiente', color: 'bg-neutral-100 text-neutral-500 border-neutral-200' },
   priorizada: { label: 'Priorizada', color: 'bg-neutral-200 text-neutral-900 border-neutral-200' },
   asignada: { label: 'Asignada', color: 'bg-white text-neutral-900 border-neutral-400' },
-  calendarizada: { label: 'Calendarizada', color: 'bg-white text-neutral-900 border-neutral-900 border-2' },
+  calendarizada: { label: 'Programada', color: 'bg-white text-neutral-900 border-neutral-900 border-2' },
   despachada: { label: 'Despachada', color: 'bg-sky-50 text-sky-800 border-sky-300' },
   en_transito: { label: 'En tránsito', color: 'bg-neutral-700 text-white border-neutral-700' },
   entregada: { label: 'Recepcionada', color: 'bg-neutral-900 text-white border-neutral-900' },
@@ -416,6 +417,7 @@ export default function SolicitudesClient({
   /** Evento: el vehículo sigue ocupado hasta registrar a qué sucursal volvió. */
   function puedeRegistrarRegreso(sol: SolicitudLista): boolean {
     if (sol.estado !== 'entregada' || sol.tipo_solicitud !== 'evento') return false;
+    if (esEjecutivo) return sol.ejecutivo_id === viewer.id;
     return esAdmin || esLogistica || (esJefeLocal && enSucursalRecepcion(sol));
   }
 
@@ -814,6 +816,7 @@ export default function SolicitudesClient({
       {esEjecutivo && (
         <PanelEjecutivo
           solicitudes={solicitudes}
+          onRegistrarRegreso={setRegresoTarget}
           onCrearNueva={
             puedeCrear
               ? () => {
@@ -1665,6 +1668,10 @@ export default function SolicitudesClient({
         </div>
       )}
       {dialogoConfirmacion}
+      {/* El jefe de la sucursal de salida la consulta desde el aviso, aunque no esté en su lista. */}
+      {solicitudInicialId && !solicitudes.some((s) => s.id === solicitudInicialId) && (
+        <AbrirSolicitudDesdeUrl solicitudId={solicitudInicialId} />
+      )}
     </div>
   );
 }

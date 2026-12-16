@@ -53,7 +53,7 @@ const estadoConfig: Record<EstadoSolicitud, { label: string; color: string }> = 
   pendiente: { label: 'Pendiente', color: 'bg-neutral-100 text-neutral-500 border-neutral-200' },
   priorizada: { label: 'Priorizada', color: 'bg-neutral-200 text-neutral-900 border-neutral-200' },
   asignada: { label: 'Asignada', color: 'bg-white text-neutral-900 border-neutral-400' },
-  calendarizada: { label: 'Calendarizada', color: 'bg-white text-neutral-900 border-neutral-900 border-2' },
+  calendarizada: { label: 'Programada', color: 'bg-white text-neutral-900 border-neutral-900 border-2' },
   despachada: { label: 'Despachada', color: 'bg-sky-50 text-sky-800 border-sky-300' },
   en_transito: { label: 'En tránsito', color: 'bg-neutral-700 text-white border-neutral-700' },
   entregada: { label: 'Recepcionada', color: 'bg-neutral-900 text-white border-neutral-900' },

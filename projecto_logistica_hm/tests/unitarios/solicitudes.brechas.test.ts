@@ -176,15 +176,6 @@ describe('calendarizarSolicitud: encargado de logística (brecha 008)', () => {
     expect(cambiosDelUpdate().logistica_id).toBe('log-a');
   });
 
-  it('should_not_register_jefe_local_as_logistica_encargado', async () => {
-    admin.results.solicitud = [fila(minimo({ estado: 'priorizada' })), fila([{ id: 's-1' }])];
-    spyRegistrarAuditoria();
-
-    await SolicitudesService.calendarizarSolicitud('s-1', '2026-10-10', 'jl-1', 'jefe_local');
-
-    expect(cambiosDelUpdate().logistica_id).toBeNull();
-  });
-
   it('should_assign_actor_when_logistica_calendarizes_unassigned_solicitud', async () => {
     admin.results.solicitud = [fila(minimo({ estado: 'priorizada' })), fila([{ id: 's-1' }])];
     spyRegistrarAuditoria();

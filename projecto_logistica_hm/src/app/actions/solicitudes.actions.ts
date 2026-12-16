@@ -10,9 +10,11 @@ import { revalidarSolicitudes } from '@/lib/rutas';
 import { mensajeErrorUsuario } from '@/lib/errores';
 import {
   requireDocumentoAccess,
+  requireDocumentoLectura,
   requireProfile,
   requireRole,
   requireSolicitudAccess,
+  requireSolicitudLectura,
   requireSolicitudVehiculoAccess,
 } from '@/lib/auth/guards';
 import type { DatosRecepcion } from '@/lib/recepcion';
@@ -522,7 +524,7 @@ export async function agregarObservacionAction(solicitudId: string, texto: strin
 export async function getObservacionesAction(solicitudId: string) {
   try {
     const profile = await requireProfile();
-    await requireSolicitudAccess(profile, solicitudId);
+    await requireSolicitudLectura(profile, solicitudId);
     return await SolicitudesService.getObservaciones(solicitudId);
   } catch {
     return [];
@@ -533,7 +535,7 @@ export async function getObservacionesAction(solicitudId: string) {
 export async function getAuditoriaAction(solicitudId: string) {
   try {
     const profile = await requireProfile();
-    await requireSolicitudAccess(profile, solicitudId);
+    await requireSolicitudLectura(profile, solicitudId);
     return await SolicitudesService.getAuditoria(solicitudId);
   } catch {
     return [];
@@ -548,10 +550,10 @@ export async function getAuditoriaAction(solicitudId: string) {
 export async function getSolicitudDetalleAction(solicitudId: string) {
   try {
     const profile = await requireProfile();
-    await requireSolicitudAccess(profile, solicitudId);
+    const { soloLectura } = await requireSolicitudLectura(profile, solicitudId);
     const solicitud = await SolicitudesService.getSolicitudCompleta(solicitudId);
     if (!solicitud) return { success: false as const, error: 'No se pudo cargar la solicitud.' };
-    return { success: true as const, solicitud, usuario: { id: profile.id, rol: profile.rol } };
+    return { success: true as const, solicitud, usuario: { id: profile.id, rol: profile.rol }, soloLectura };
   } catch (err: unknown) {
     return { success: false as const, error: mensajeErrorUsuario(err, 'No se pudo cargar la solicitud.') };
   }
@@ -579,7 +581,7 @@ export async function getUsuarioDetalleAction(
     let participante = false;
     if (solicitudId) {
       try {
-        const sol = await requireSolicitudAccess(profile, solicitudId);
+        const { solicitud: sol } = await requireSolicitudLectura(profile, solicitudId);
         participante = [sol.ejecutivo_id, sol.jefe_local_id, sol.logistica_id].includes(usuarioId);
       } catch {
         participante = false;
@@ -634,8 +636,8 @@ export async function calendarizarSolicitudAction(
   try {
     const profile = await requireProfile();
 
-    if (profile.rol !== 'administrador' && profile.rol !== 'logistica' && profile.rol !== 'jefe_local') {
-      return { success: false, error: 'No tienes permisos para calendarizar solicitudes.' };
+    if (profile.rol !== 'administrador' && profile.rol !== 'logistica') {
+      return { success: false, error: 'Solo Logística programa los traslados.' };
     }
 
     if (!fechaDespacho || isNaN(Date.parse(fechaDespacho))) {
@@ -657,7 +659,7 @@ export async function calendarizarSolicitudAction(
 
     notificar('solicitud_calendarizada', solicitudId, profile.id);
     revalidarSolicitudes();
-    return { success: true, message: 'Solicitud calendarizada exitosamente.' };
+    return { success: true, message: 'Traslado programado.' };
   } catch (err: unknown) {
     return { success: false, error: mensajeErrorUsuario(err, 'Error inesperado') };
   }
@@ -667,8 +669,8 @@ export async function descalendarizarSolicitudAction(solicitudId: string) {
   try {
     const profile = await requireProfile();
 
-    if (profile.rol !== 'administrador' && profile.rol !== 'logistica' && profile.rol !== 'jefe_local') {
-      return { success: false, error: 'No tienes permisos para descalendarizar solicitudes.' };
+    if (profile.rol !== 'administrador' && profile.rol !== 'logistica') {
+      return { success: false, error: 'Solo Logística puede quitar la fecha de un traslado.' };
     }
 
     const solicitud = await requireSolicitudAccess(profile, solicitudId);
@@ -681,13 +683,13 @@ export async function descalendarizarSolicitudAction(solicitudId: string) {
     });
 
     revalidarSolicitudes();
-    return { success: true, message: 'Solicitud devuelta a priorizada.' };
+    return { success: true, message: 'La solicitud volvió a la cola de prioridades.' };
   } catch (err: unknown) {
     return { success: false, error: mensajeErrorUsuario(err, 'Error inesperado') };
   }
 }
 
-/** Despacha con su guía, camión y conductor (obligatorios). */
+/** Despacha con su guía y empresa de transporte (obligatorias), patente y conductor (opcionales). */
 export async function despacharSolicitudAction(solicitudId: string, datos: DatosDespacho) {
   try {
     const profile = await requireProfile();
@@ -714,7 +716,7 @@ export async function cancelarDespachoSolicitudAction(solicitudId: string) {
     const profile = await requireProfile();
 
     if (profile.rol !== 'administrador' && profile.rol !== 'logistica') {
-      return { success: false, error: 'No tienes permisos para cancelar el despacho de solicitudes.' };
+      return { success: false, error: 'No tienes permisos para revertir el despacho de solicitudes.' };
     }
 
     await requireSolicitudAccess(profile, solicitudId);
@@ -725,7 +727,7 @@ export async function cancelarDespachoSolicitudAction(solicitudId: string) {
     notificar('solicitud_despacho_revertido', solicitudId, profile.id);
 
     revalidarSolicitudes();
-    return { success: true, message: 'Despacho cancelado: la solicitud volvió a Calendarizada.' };
+    return { success: true, message: 'Despacho revertido: la solicitud volvió a Programada.' };
   } catch (err: unknown) {
     return { success: false, error: mensajeErrorUsuario(err, 'Error inesperado') };
   }
@@ -843,16 +845,12 @@ export async function finalizarSolicitudAction(solicitudId: string) {
 
 /**
  * Registra que el vehículo volvió de un evento y en qué sucursal quedó. El
- * jefe de local que pidió el evento, Logística de la zona o el administrador.
+ * ejecutivo dueño de la solicitud (2026-12-15), el jefe de local que pidió el
+ * evento, Logística de la zona o el administrador.
  */
 export async function registrarRegresoEventoAction(solicitudId: string, ubicacionId: number) {
   try {
     const profile = await requireProfile();
-    requireRole(
-      profile,
-      ['jefe_local', 'logistica', 'administrador'],
-      'Solo el Jefe de Local, Logística o el Administrador registran el regreso de un evento.'
-    );
     await requireSolicitudAccess(profile, solicitudId);
 
     const result = await SolicitudesService.registrarRegresoEvento(solicitudId, Number(ubicacionId), profile.id);
@@ -1006,7 +1004,7 @@ export async function getCooldownsInsistenciaAction(solicitudIds: string[]): Pro
 export async function getInsistenciasAction(solicitudId: string) {
   try {
     const profile = await requireProfile();
-    await requireSolicitudAccess(profile, solicitudId);
+    await requireSolicitudLectura(profile, solicitudId);
     return await SolicitudesService.getInsistencias(solicitudId);
   } catch {
     return [];
@@ -1043,7 +1041,7 @@ export async function subirDocumentosSolicitudAction(solicitudId: string, formDa
 export async function getDocumentosSolicitudAction(solicitudId: string) {
   try {
     const profile = await requireProfile();
-    await requireSolicitudAccess(profile, solicitudId);
+    await requireSolicitudLectura(profile, solicitudId);
     return await SolicitudesService.getDocumentos(solicitudId);
   } catch {
     return [];
@@ -1054,7 +1052,7 @@ export async function getDocumentosSolicitudAction(solicitudId: string) {
 export async function getVistasPreviasDocumentosAction(solicitudId: string): Promise<Record<string, string>> {
   try {
     const profile = await requireProfile();
-    await requireSolicitudAccess(profile, solicitudId);
+    await requireSolicitudLectura(profile, solicitudId);
     return await SolicitudesService.getURLsVistaPrevia(solicitudId);
   } catch {
     return {};
@@ -1077,7 +1075,7 @@ export async function descargarDocumentoSolicitudAction(documentoId: string) {
   try {
     if (!documentoId) return { success: false, error: 'Documento inválido.' };
     const profile = await requireProfile();
-    await requireDocumentoAccess(profile, documentoId);
+    await requireDocumentoLectura(profile, documentoId);
     return await SolicitudesService.getURLDescarga(documentoId);
   } catch (err: unknown) {
     return { success: false, error: mensajeErrorUsuario(err, 'Error inesperado al generar la descarga') };

@@ -262,6 +262,14 @@ describe('notificaciones desde las actions', () => {
     });
   });
 
+  it('should_reject_scheduling_and_unscheduling_when_user_is_jefe_local', async () => {
+    getCurrentUserProfile.mockResolvedValue(perfil({ rol: 'jefe_local' }));
+    expect((await actions.calendarizarSolicitudAction('s-1', '2099-01-01')).error).toContain('Solo Logística');
+    expect((await actions.descalendarizarSolicitudAction('s-1')).error).toContain('Solo Logística');
+    expect(svc.calendarizarSolicitud).not.toHaveBeenCalled();
+    expect(svc.descalendarizarSolicitud).not.toHaveBeenCalled();
+  });
+
   it('should_send_cancelled_date_when_schedule_is_removed', async () => {
     svc.getSolicitudById.mockResolvedValue({ ...solicitud, fecha_tentativa_despacho: '2026-11-20T00:00:00Z' });
     svc.descalendarizarSolicitud.mockResolvedValue({ success: true });

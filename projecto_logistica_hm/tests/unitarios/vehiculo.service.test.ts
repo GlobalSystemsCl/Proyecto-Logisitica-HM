@@ -306,6 +306,24 @@ describe('VehiculoService', () => {
     });
   });
 
+  describe('errorEnTraslado', () => {
+    it('should_block_edit_and_delete_when_vehicle_is_in_an_open_transfer', async () => {
+      admin.results.traslado_interno_vehiculo = [fila([{ id: 'tv-1' }]), fila([{ id: 'tv-1' }])];
+      encolarDisponibilidad([]);
+      expect((await VehiculoService.updateVehiculo('veh-1', { ubicacion: 5 })).error).toContain('traslado interno');
+      encolarDisponibilidad([]);
+      expect((await VehiculoService.deleteVehiculo('veh-1')).error).toContain('traslado interno');
+      expect(admin.callsTo('vehiculo')).toHaveLength(0);
+    });
+
+    it('should_return_null_when_free_and_error_when_it_cannot_be_checked', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      admin.results.traslado_interno_vehiculo = [fila([]), { data: null, error: { message: 'x' } }];
+      expect(await VehiculoService.errorEnTraslado('veh-1')).toBeNull();
+      expect(await VehiculoService.errorEnTraslado('veh-1')).not.toBeNull();
+    });
+  });
+
   describe('updateVehiculo', () => {
     it('should_reject_when_vehicle_is_reserved', async () => {
       encolarDisponibilidad([{ solicitud_id: 'sol-9', disponibilidad: 'reservado' }]);

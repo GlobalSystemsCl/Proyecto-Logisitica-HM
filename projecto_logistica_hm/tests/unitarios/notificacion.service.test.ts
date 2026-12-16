@@ -664,6 +664,18 @@ describe('NotificacionService.controlEnvio', () => {
   });
 });
 
+describe('NotificacionService.controlEnvio: avisos intermedios', () => {
+  it('should_not_count_as_repeated_when_another_notice_was_sent_in_between', async () => {
+    const r = (evento: string, hora: string) => ({ usuario_id: 'a', evento, entidad_id: 's-1', urgente: false, created_at: `2026-12-15T${hora}Z` });
+    admin.results.correo_envio = [
+      filaConCount(2),
+      fila([r('solicitud_despachada', '10:00:00'), r('solicitud_despacho_revertido', '10:01:00')]),
+    ];
+    const c = await NotificacionService.controlEnvio('solicitud_despachada', 's-1', ['a']);
+    expect(c?.ultimoEnvio.has('a')).toBe(false);
+  });
+});
+
 describe('NotificacionService.registrarEnvios', () => {
   it('should_not_insert_when_there_is_nothing_to_log', async () => {
     await NotificacionService.registrarEnvios([]);

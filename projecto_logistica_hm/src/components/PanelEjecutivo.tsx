@@ -17,6 +17,8 @@ import { rutaSolicitud } from '@/lib/origenSolicitud';
 
 interface Props {
   solicitudes: SolicitudLista[];
+  /** Abre el formulario del regreso de un evento. */
+  onRegistrarRegreso: (solicitud: SolicitudLista) => void;
   /** Abre el formulario de nueva solicitud (para las rechazadas). */
   onCrearNueva?: () => void;
 }
@@ -42,7 +44,7 @@ function vehiculos(s: SolicitudLista): string {
  * R12: panel del Ejecutivo con un contenedor por cada acción, para acceder más
  * rápido a lo que le corresponde. "Ver todas" abre la tabla filtrada.
  */
-export default function PanelEjecutivo({ solicitudes, onCrearNueva }: Props) {
+export default function PanelEjecutivo({ solicitudes, onRegistrarRegreso, onCrearNueva }: Props) {
   const [entregando, setEntregando] = useState<string | null>(null);
   const { confirmar, dialogoConfirmacion } = useConfirmacion();
   const [feedback, setFeedback] = useState<{ tipo: 'success' | 'error'; mensaje: string } | null>(null);
@@ -154,10 +156,14 @@ export default function PanelEjecutivo({ solicitudes, onCrearNueva }: Props) {
                 <p className="text-[11px] text-neutral-400">Recepcionada el {formatFecha(s.fecha_recepcion ?? s.fecha_entrega)}</p>
               </div>
               {s.tipo_solicitud === 'evento' ? (
-                <span className="text-[11px] text-neutral-500 text-right shrink-0">
-                  En el evento: el jefe de local
-                  <br />o Logística registra el regreso
-                </span>
+                <button
+                  onClick={() => onRegistrarRegreso(s)}
+                  title="El vehículo volvió del evento: indica a qué sucursal"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-700 rounded-lg shrink-0 cursor-pointer"
+                >
+                  <Truck className="w-3 h-3" />
+                  Registrar regreso
+                </button>
               ) : (
               <button
                 onClick={() => entregar(s)}

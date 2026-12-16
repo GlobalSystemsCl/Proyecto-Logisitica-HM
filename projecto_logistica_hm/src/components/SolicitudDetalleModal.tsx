@@ -67,7 +67,7 @@ const estadoConfig: Record<EstadoSolicitud, { label: string; color: string }> = 
   pendiente: { label: 'Pendiente', color: 'bg-neutral-100 text-neutral-500 border-neutral-200' },
   priorizada: { label: 'Priorizada', color: 'bg-neutral-200 text-neutral-900 border-neutral-200' },
   asignada: { label: 'Asignada', color: 'bg-white text-neutral-900 border-neutral-400' },
-  calendarizada: { label: 'Calendarizada', color: 'bg-white text-neutral-900 border-neutral-900 border-2' },
+  calendarizada: { label: 'Programada', color: 'bg-white text-neutral-900 border-neutral-900 border-2' },
   despachada: { label: 'Despachada', color: 'bg-sky-50 text-sky-800 border-sky-300' },
   en_transito: { label: 'En tránsito', color: 'bg-neutral-700 text-white border-neutral-700' },
   entregada: { label: 'Recepcionada', color: 'bg-neutral-900 text-white border-neutral-900' },
@@ -111,7 +111,7 @@ function getTimelineInfo(a: AuditoriaEntry): { label: string; dotClass: string; 
     priorizar: { label: 'Priorizada', dotClass: 'border-2 border-blue-500 bg-white', textClass: 'text-blue-600' },
     asignar: { label: 'Asignada', dotClass: 'bg-blue-500', textClass: 'text-blue-600' },
     asignar_logistica: { label: 'Asignada', dotClass: 'bg-blue-500', textClass: 'text-blue-600' },
-    calendarizar: { label: 'Calendarizada', dotClass: 'bg-emerald-500', textClass: 'text-emerald-600' },
+    calendarizar: { label: 'Programada', dotClass: 'bg-emerald-500', textClass: 'text-emerald-600' },
     despachar: { label: 'Despachada', dotClass: 'bg-sky-500', textClass: 'text-sky-600' },
     inicio_transito: { label: 'En tránsito', dotClass: 'bg-neutral-700', textClass: 'text-neutral-700' },
     recibir: { label: 'Recepcionada', dotClass: 'bg-neutral-800', textClass: 'text-neutral-800' },
@@ -168,7 +168,7 @@ function getTimelineDescription(a: AuditoriaEntry): string | null {
     case 'calendarizar':
     case 'calendarizacion': {
       const fecha = val?.fecha_tentativa_despacho;
-      return fecha ? `Fecha estimada de traslado: ${formatFecha(String(fecha))}` : 'Solicitud calendarizada';
+      return fecha ? `Fecha estimada de traslado: ${formatFecha(String(fecha))}` : 'Traslado programado';
     }
     case 'descalendarizacion':
       return 'Devuelta a la cola de prioridades';
@@ -298,6 +298,8 @@ interface SolicitudDetalleModalProps {
   puedeGestionarVehiculos: boolean;
   currentUserId: string;
   currentUserRol: UserRole;
+  /** Sin comentarios ni adjuntos nuevos (jefe de la sucursal de salida). */
+  soloLectura?: boolean;
   /** Abre el formulario de nueva solicitud. Se ofrece cuando la solicitud fue rechazada. */
   onCrearNueva?: () => void;
   /** Botones propios de la vista que abre el detalle (p. ej. Aprobar / Rechazar en Aprobaciones), junto a Cancelar. */
@@ -314,6 +316,7 @@ export default function SolicitudDetalleModal({
   puedeGestionarVehiculos,
   currentUserId,
   currentUserRol,
+  soloLectura = false,
   onCrearNueva,
   acciones,
 }: SolicitudDetalleModalProps) {
@@ -470,6 +473,7 @@ export default function SolicitudDetalleModal({
   }
 
   function puedeEliminarDoc(doc: DocumentoSolicitud): boolean {
+    if (soloLectura) return false;
     return currentUserRol === 'administrador' || currentUserRol === 'logistica' || doc.subido_por === currentUserId;
   }
 
@@ -531,7 +535,7 @@ export default function SolicitudDetalleModal({
    * observación —solicitudes históricas— se avisa en vez de ocultar el panel.
    */
   const esRechazada = solicitud.estado === 'rechazada';
-  const abierta = admiteInteraccion(solicitud.estado);
+  const abierta = !soloLectura && admiteInteraccion(solicitud.estado);
   const rechazo = esRechazada ? extraerMotivoRechazo(observaciones) : null;
 
   return (
@@ -1131,7 +1135,7 @@ export default function SolicitudDetalleModal({
                 <p className="text-sm text-neutral-400 italic py-4">Sin observaciones registradas.</p>
               )}
               {!abierta ? (
-                <p className="text-xs text-neutral-500 pt-2">{MENSAJE_SOLICITUD_CERRADA}</p>
+                <p className="text-xs text-neutral-500 pt-2">{soloLectura ? 'Puedes consultarla porque el vehículo sale de tu sucursal, pero no comentar ni adjuntar.' : MENSAJE_SOLICITUD_CERRADA}</p>
               ) : (
               <div className="flex items-center gap-2 pt-2">
                 <input

@@ -177,7 +177,7 @@ export const PREGUNTAS_FAQ: readonly PreguntaFaq[] = [
     roles: ['ejecutivo', 'jefe_local', 'administrador'],
     pregunta: '¿Qué pasa con el vehículo de un evento?',
     respuesta:
-      'Cuando se recibe, la solicitud dice "En el evento" y el vehículo sigue ocupado: nadie más lo puede pedir ni trasladar. Al volver, el jefe de local que pidió el evento, Logística o el administrador usa "Registrar regreso" en la lista de solicitudes e indica la sucursal. Ahí el vehículo queda disponible y la solicitud se cierra.',
+      'Cuando se recibe, la solicitud dice "En el evento" y el vehículo sigue ocupado: nadie más lo puede pedir ni trasladar. Al volver, el ejecutivo dueño de la solicitud, el jefe de local que pidió el evento, Logística o el administrador usa "Registrar regreso" (en la lista de solicitudes o en el panel del ejecutivo) e indica la sucursal. Ahí el vehículo queda disponible y la solicitud se cierra.',
   },
   {
     vista: 'solicitudes',

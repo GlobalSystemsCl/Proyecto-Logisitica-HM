@@ -128,7 +128,7 @@ describe('recalendarizarSolicitud', () => {
   it('should_reject_when_solicitud_is_not_calendarized', async () => {
     admin.results.solicitud = [fila(minimo({ estado: 'priorizada' }))];
     const res = await SolicitudesService.recalendarizarSolicitud('s-1', '2026-10-15', USUARIO_ID);
-    expect(res).toEqual({ success: false, error: 'Solo las solicitudes Calendarizadas pueden reprogramarse.' });
+    expect(res).toEqual({ success: false, error: 'Solo las solicitudes Programadas pueden reprogramarse.' });
   });
 
   it('should_reject_past_or_invalid_dates', async () => {

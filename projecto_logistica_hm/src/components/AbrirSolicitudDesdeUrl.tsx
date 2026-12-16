@@ -26,7 +26,7 @@ export default function AbrirSolicitudDesdeUrl({ solicitudId }: Props) {
     let vigente = true;
     void getSolicitudDetalleAction(solicitudId).then((res) => {
       if (!vigente) return;
-      if (res.success) setAbierta({ solicitud: res.solicitud, usuario: res.usuario });
+      if (res.success) setAbierta({ solicitud: res.solicitud, usuario: res.usuario, soloLectura: res.soloLectura });
       else setError(res.error);
     });
     return () => {

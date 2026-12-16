@@ -90,12 +90,16 @@ describe('Inventario de Server Actions', () => {
       'solicitudes.actions.ts:getCooldownInsistenciaAction',
     ]);
     const guardsAlcance = ['requireSolicitudAccess(', 'requireDocumentoAccess(', 'requireSolicitudVehiculoAccess('];
+    // El acceso de solo lectura alcanza únicamente para las actions que leen.
+    const guardsLectura = ['requireSolicitudLectura(', 'requireDocumentoLectura('];
+    const soloLee = (nombre: string) => /^(get|descargar)/.test(nombre);
 
     const sinAlcance = actions
       .filter((a) => a.archivo === 'solicitudes.actions.ts')
       .filter((a) => /\((?:id|solicitudId|documentoId|solicitudVehiculoId)\s*:/.test(a.cuerpo.split('\n')[0]))
       .filter((a) => !EXCEPCIONES.has(`${a.archivo}:${a.nombre}`))
       .filter((a) => !guardsAlcance.some((g) => a.cuerpo.includes(g)))
+      .filter((a) => !(soloLee(a.nombre) && guardsLectura.some((g) => a.cuerpo.includes(g))))
       .map((a) => a.nombre);
 
     expect(sinAlcance).toEqual([]);

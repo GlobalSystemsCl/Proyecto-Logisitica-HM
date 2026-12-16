@@ -1974,7 +1974,7 @@ describe('SolicitudesService.calendarizarSolicitud', () => {
   it('should_rechazar_estado_no_permitido', async () => {
     admin.results.solicitud = [fila(minimo({ estado: 'pendiente' }))];
     const res = await SolicitudesService.calendarizarSolicitud('s-1', '2099-01-01', USUARIO_ID);
-    expect(res.error).toBe('Solo las solicitudes Priorizadas o Asignadas pueden calendarizarse.');
+    expect(res.error).toBe('Solo las solicitudes Priorizadas o Asignadas pueden programarse.');
   });
 
   it('should_calendarizar_y_renumerar_cola', async () => {
@@ -2097,7 +2097,7 @@ describe('SolicitudesService.descalendarizarSolicitud', () => {
   it('should_rechazar_estado_no_calendarizado', async () => {
     admin.results.solicitud = [fila(minimo({ estado: 'priorizada' }))];
     const res = await SolicitudesService.descalendarizarSolicitud('s-1', USUARIO_ID);
-    expect(res.error).toBe('Solo las solicitudes Calendarizadas pueden volver a priorizadas.');
+    expect(res.error).toBe('Solo las solicitudes Programadas pueden volver a la cola.');
   });
 
   it('should_volver_a_la_cola_al_final', async () => {
@@ -2171,7 +2171,7 @@ describe('SolicitudesService.despacharSolicitud', () => {
     admin.results.solicitud = [{ data: null, error: null }, fila(minimo({ estado: 'priorizada' }))];
     expect((await SolicitudesService.despacharSolicitud('s-1', USUARIO_ID, datos)).error).toBe('Solicitud no encontrada.');
     expect((await SolicitudesService.despacharSolicitud('s-1', USUARIO_ID, datos)).error).toBe(
-      'Solo las solicitudes Calendarizadas pueden despacharse.'
+      'Solo las solicitudes Programadas pueden despacharse.'
     );
     expect(admin.rpc).not.toHaveBeenCalled();
   });
@@ -2222,7 +2222,7 @@ describe('SolicitudesService.cancelarDespacharSolicitud', () => {
   it('should_rechazar_estado_no_en_transito', async () => {
     admin.results.solicitud = [fila(minimo({ estado: 'calendarizada' }))];
     const res = await SolicitudesService.cancelarDespacharSolicitud('s-1', USUARIO_ID);
-    expect(res.error).toBe('Solo las solicitudes En Tránsito pueden volver a Calendarizadas.');
+    expect(res.error).toBe('Solo se revierte el despacho de una solicitud En tránsito.');
   });
 
   it('should_revert_through_rpc_and_audit_previous_transport', async () => {

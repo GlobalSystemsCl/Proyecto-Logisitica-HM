@@ -22,7 +22,7 @@ const SEMAFORO: Record<Semaforo, { caja: string; punto: string; texto: string }>
 export default function IndicadoresLogistica({ propia, sinAsignar, slaHoras }: Props) {
   const s = SEMAFORO[propia.semaforo];
   const tarjetas = [
-    { titulo: 'Por calendarizar', valor: String(propia.pendientes), detalle: `${propia.pendientesFueraDeSla} con más de ${slaHoras} h esperando`, icono: Hourglass, alerta: propia.pendientesFueraDeSla > 0 },
+    { titulo: 'Por programar', valor: String(propia.pendientes), detalle: `${propia.pendientesFueraDeSla} con más de ${slaHoras} h esperando`, icono: Hourglass, alerta: propia.pendientesFueraDeSla > 0 },
     { titulo: 'Atrasadas', valor: String(propia.atrasadas), detalle: 'Pasada la fecha límite de entrega propuesta', icono: AlertTriangle, alerta: propia.atrasadas > 0 },
     { titulo: 'Tu tiempo de respuesta', valor: formatoHoras(propia.respuestaPromedioHoras), detalle: `${porcentaje(propia.respuestasDentroDeSla, propia.respondidas)} dentro de ${slaHoras} h`, icono: Timer, alerta: propia.semaforo === 'rojo' },
     { titulo: 'Sin Logística asignada en tus zonas', valor: String(sinAsignar?.pendientes ?? 0), detalle: 'Esperando que alguien las tome', icono: Inbox, alerta: (sinAsignar?.pendientesFueraDeSla ?? 0) > 0 },
@@ -38,7 +38,7 @@ export default function IndicadoresLogistica({ propia, sinAsignar, slaHoras }: P
           </span>
         </h2>
         <Link href="/logistica/calendarizaciones" className="inline-flex items-center gap-1 text-sm font-semibold text-blue-700 hover:underline">
-          Ir a calendarizar <ArrowRight className="w-4 h-4" />
+          Ir a programar <ArrowRight className="w-4 h-4" />
         </Link>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">

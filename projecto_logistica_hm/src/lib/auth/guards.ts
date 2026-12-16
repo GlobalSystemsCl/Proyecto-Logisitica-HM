@@ -113,6 +113,38 @@ export async function requireSolicitudAccess(
   return solicitud;
 }
 
+/**
+ * Acceso para **consultar** una solicitud. Además de quienes pueden actuar
+ * sobre ella, incluye al jefe de local de la sucursal desde la que sale el
+ * vehículo: recibe los avisos del traslado y debe poder abrirla
+ * (2026-12-15). `soloLectura` indica que no puede actuar. Toda acción que
+ * escriba sigue usando `requireSolicitudAccess`.
+ */
+export async function requireSolicitudLectura(
+  profile: UserProfile,
+  solicitudId: string
+): Promise<{ solicitud: SolicitudMinima; soloLectura: boolean }> {
+  try {
+    return { solicitud: await requireSolicitudAccess(profile, solicitudId), soloLectura: false };
+  } catch (err) {
+    if (profile.rol !== 'jefe_local' || !solicitudId) throw err;
+    const propias = sucursalesDelPerfil(profile);
+    const origenes = await SolicitudesService.getSucursalesOrigen(solicitudId);
+    if (!origenes.some((id) => propias.includes(id))) throw err;
+    const solicitud = await SolicitudesService.getSolicitudById(solicitudId);
+    if (!solicitud) throw err;
+    return { solicitud, soloLectura: true };
+  }
+}
+
+/** Igual que `requireSolicitudLectura`, partiendo de un documento (descargarlo). */
+export async function requireDocumentoLectura(profile: UserProfile, documentoId: string): Promise<void> {
+  if (!documentoId) throw new ErrorUsuario('Documento inválido.');
+  const solicitudId = await SolicitudesService.getSolicitudIdDeDocumento(documentoId);
+  if (!solicitudId) throw new ErrorUsuario('Documento no encontrado.');
+  await requireSolicitudLectura(profile, solicitudId);
+}
+
 /** Igual que `requireSolicitudAccess`, partiendo de un documento. */
 export async function requireDocumentoAccess(
   profile: UserProfile,

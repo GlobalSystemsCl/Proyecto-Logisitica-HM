@@ -259,7 +259,7 @@ export default function CalendarizacionesClient({
     const id = e.dataTransfer.getData('text/plain');
     if (!id || dia < hoy) return;
 
-    // Programar pide el transportista (y avisa si el día supera la fecha límite).
+    // Programar pide solo la fecha (y avisa si el vehículo llegaría después del límite).
     const pendiente = pendientes.find((s) => s.id === id);
     if (pendiente) {
       setProgramar({ id, fecha: dia });

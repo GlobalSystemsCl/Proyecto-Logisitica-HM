@@ -140,6 +140,7 @@ describe('getSolicitudDetalleAction', () => {
       success: true,
       solicitud: { id: 's-1' },
       usuario: { id: 'e-1', rol: 'ejecutivo' },
+      soloLectura: false,
     });
   });
 
@@ -368,8 +369,14 @@ describe('registrarRegresoEventoAction', () => {
     expect(svc.registrarRegresoEvento).toHaveBeenCalledWith('s-1', 109, 'jl-1');
   });
 
-  it('should_reject_when_user_is_ejecutivo', async () => {
-    getCurrentUserProfile.mockResolvedValue(perfil());
+  it('should_allow_only_the_owner_when_user_is_ejecutivo', async () => {
+    const eje = perfil();
+    getCurrentUserProfile.mockResolvedValue(eje);
+    svc.getSolicitudById.mockResolvedValue(solicitud({ estado: 'entregada', tipo_solicitud: 'evento', sucursal_destino: null, ejecutivo_id: eje.id }));
+    expect((await actions.registrarRegresoEventoAction('s-1', 109)).success).toBe(true);
+
+    svc.registrarRegresoEvento.mockClear();
+    svc.getSolicitudById.mockResolvedValue(solicitud({ estado: 'entregada', tipo_solicitud: 'evento', ejecutivo_id: 'otro' }));
     expect((await actions.registrarRegresoEventoAction('s-1', 109)).success).toBe(false);
     expect(svc.registrarRegresoEvento).not.toHaveBeenCalled();
   });

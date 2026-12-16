@@ -31,7 +31,7 @@ export default function AbrirSolicitudDetalle({ solicitudId, children, className
     setError(null);
     try {
       const res = await getSolicitudDetalleAction(solicitudId);
-      if (res.success) setAbierta({ solicitud: res.solicitud, usuario: res.usuario });
+      if (res.success) setAbierta({ solicitud: res.solicitud, usuario: res.usuario, soloLectura: res.soloLectura });
       else setError(res.error);
     } finally {
       setCargando(false);

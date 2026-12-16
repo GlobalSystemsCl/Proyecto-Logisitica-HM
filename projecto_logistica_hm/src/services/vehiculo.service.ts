@@ -297,6 +297,24 @@ export class VehiculoService {
     }
   }
 
+  /**
+   * Motivo por el que no se puede editar ni eliminar un vehículo que está en
+   * un traslado interno sin terminar, o null si no está en ninguno.
+   */
+  static async errorEnTraslado(id: string): Promise<string | null> {
+    const { data, error } = await createAdminClient()
+      .from('traslado_interno_vehiculo')
+      .select('id, traslado:traslado_interno!inner(estado)')
+      .eq('vehiculo_id', id)
+      .eq('disponibilidad', 'reservado')
+      .in('traslado.estado', ['pendiente', 'en_transito'])
+      .limit(1);
+    if (error) return mensajeErrorUsuario(error, 'No se pudo verificar si el vehículo está en un traslado interno.');
+    return (data ?? []).length > 0
+      ? 'El vehículo está en un traslado interno pendiente o en tránsito: no se puede modificar ni eliminar hasta que termine.'
+      : null;
+  }
+
   static async verificarDisponibilidad(id: string): Promise<{
     reservado: boolean;
     vendido: boolean;
@@ -560,6 +578,8 @@ export class VehiculoService {
           error: 'No se puede modificar un vehículo que ya fue entregado al cliente.',
         };
       }
+      const errorTraslado = await VehiculoService.errorEnTraslado(id);
+      if (errorTraslado) return { success: false, error: errorTraslado };
 
       const updateData: UpdateVehiculoInput = {};
 
@@ -679,6 +699,8 @@ export class VehiculoService {
           error: 'No se puede eliminar un vehículo que ya fue entregado al cliente.',
         };
       }
+      const errorTraslado = await VehiculoService.errorEnTraslado(id);
+      if (errorTraslado) return { success: false, error: errorTraslado };
 
       const { error } = await admin
         .from('vehiculo')

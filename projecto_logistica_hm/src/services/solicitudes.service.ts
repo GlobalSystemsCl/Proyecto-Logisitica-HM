@@ -2111,13 +2111,8 @@ export class SolicitudesService {
   }
 
   /**
-   * Programa el traslado: `priorizada`/`asignada` -> `calendarizada`.
-   * `transportistaId`: quién hace el traslado (lo exige la action al programar
-   * desde el calendario); si se indica, debe existir y estar activo.
-   */
-  /**
-   * Programa la solicitud. R10: `transporte` (patente y transportista) se
-   * resuelve en la empresa, la patente y el conductor que quedan guardados.
+   * Programa el traslado: `priorizada`/`asignada` -> `calendarizada`. Solo la
+   * fecha: la guía y el transporte se indican al despachar.
    */
   static async calendarizarSolicitud(
     id: string,
@@ -2134,7 +2129,7 @@ export class SolicitudesService {
         return { success: false, error: 'La fecha de despacho no puede ser anterior al día de hoy.' };
       }
       if (!['priorizada', 'asignada'].includes(actual.estado)) {
-        return { success: false, error: 'Solo las solicitudes Priorizadas o Asignadas pueden calendarizarse.' };
+        return { success: false, error: 'Solo las solicitudes Priorizadas o Asignadas pueden programarse.' };
       }
       // La ven la Logística de la zona que pide y la de la zona de salida: solo una la programa.
       if (rolActor === 'logistica' && actual.estado === 'asignada' && actual.logistica_id && actual.logistica_id !== usuarioId) {
@@ -2147,9 +2142,8 @@ export class SolicitudesService {
       const errEstado = await SolicitudesService.actualizarSiEstado(admin, id, actual.estado, {
           estado: 'calendarizada',
           fecha_tentativa_despacho: fechaDespacho,
-          // Brecha 008: se conserva el encargado ya asignado y un Jefe de Local
-          // no queda registrado como encargado de Logística.
-          logistica_id: actual.logistica_id ?? (rolActor === 'jefe_local' ? null : usuarioId),
+          // Brecha 008: se conserva el encargado ya asignado.
+          logistica_id: actual.logistica_id ?? usuarioId,
           // Al calendarizar sale de la cola: libera el slot de prioridad
           posicion_prioridad: null,
         });
@@ -2178,7 +2172,7 @@ export class SolicitudesService {
 
       return { success: true };
     } catch (err: unknown) {
-      return { success: false, error: mensajeErrorUsuario(err, 'Error inesperado al calendarizar') };
+      return { success: false, error: mensajeErrorUsuario(err, 'Error inesperado al programar') };
     }
   }
 
@@ -2192,7 +2186,7 @@ export class SolicitudesService {
       const actual = await this.getSolicitudById(id);
       if (!actual) return { success: false, error: 'Solicitud no encontrada.' };
       if (actual.estado !== 'calendarizada') {
-        return { success: false, error: 'Solo las solicitudes Calendarizadas pueden volver a priorizadas.' };
+        return { success: false, error: 'Solo las solicitudes Programadas pueden volver a la cola.' };
       }
 
       // Vuelve a la cola: reinsertar al final con una posición libre
@@ -2218,7 +2212,7 @@ export class SolicitudesService {
 
       return { success: true };
     } catch (err: unknown) {
-      return { success: false, error: mensajeErrorUsuario(err, 'Error inesperado al descalendarizar') };
+      return { success: false, error: mensajeErrorUsuario(err, 'Error inesperado al quitar la fecha') };
     }
   }
 
@@ -2241,7 +2235,7 @@ export class SolicitudesService {
       const actual = await this.getSolicitudById(id);
       if (!actual) return { success: false, error: 'Solicitud no encontrada.' };
       if (actual.estado !== 'calendarizada') {
-        return { success: false, error: 'Solo las solicitudes Calendarizadas pueden despacharse.' };
+        return { success: false, error: 'Solo las solicitudes Programadas pueden despacharse.' };
       }
 
       const transporte = await TransportistaService.resolverTransporte(datos.transporte);
@@ -2287,7 +2281,7 @@ export class SolicitudesService {
       const actual = await this.getSolicitudById(id);
       if (!actual) return { success: false, error: 'Solicitud no encontrada.' };
       if (actual.estado !== 'en_transito') {
-        return { success: false, error: 'Solo las solicitudes En Tránsito pueden volver a Calendarizadas.' };
+        return { success: false, error: 'Solo se revierte el despacho de una solicitud En tránsito.' };
       }
 
       const { error } = await createAdminClient().rpc('fn_revertir_despacho_solicitud', { p_solicitud_id: id });
@@ -2419,7 +2413,7 @@ export class SolicitudesService {
       const actual = await this.getSolicitudById(id);
       if (!actual) return { success: false, error: 'Solicitud no encontrada.' };
       if (actual.estado !== 'calendarizada') {
-        return { success: false, error: 'Solo las solicitudes Calendarizadas pueden reprogramarse.' };
+        return { success: false, error: 'Solo las solicitudes Programadas pueden reprogramarse.' };
       }
 
       const fechaAnterior = actual.fecha_tentativa_despacho;

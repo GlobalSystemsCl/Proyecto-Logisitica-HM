@@ -32,7 +32,9 @@ const {
   requireDocumentoAccess,
   requireProfile,
   requireRole,
+  requireDocumentoLectura,
   requireSolicitudAccess,
+  requireSolicitudLectura,
   requireSolicitudVehiculoAccess,
   sucursalesDelPerfil,
 } = await import('@/lib/auth/guards');
@@ -214,6 +216,42 @@ describe('requireSolicitudAccess', () => {
     getBranch.mockResolvedValue(null);
     const log = perfil({ rol: 'logistica', id: 'l-1', zonas: [{ id: 7, nombre: 'N' }] });
     await expect(requireSolicitudAccess(log, 's-1')).rejects.toThrow(MENSAJE_SIN_ACCESO_SOLICITUD);
+  });
+});
+
+describe('requireSolicitudLectura', () => {
+  const jefe = () => perfil({ id: 'jl-9', rol: 'jefe_local', sucursal_id: 9 });
+
+  it('should_allow_read_only_when_vehicle_leaves_from_branch_of_jefe', async () => {
+    getSolicitudById.mockResolvedValue(solicitud());
+    getSucursalesOrigen.mockResolvedValueOnce([9]);
+    await expect(requireSolicitudLectura(jefe(), 's-1')).resolves.toMatchObject({ soloLectura: true });
+    // Actuar sobre ella sigue prohibido.
+    await expect(requireSolicitudAccess(jefe(), 's-1')).rejects.toThrow(MENSAJE_SIN_ACCESO_SOLICITUD);
+  });
+
+  it('should_not_be_read_only_when_user_has_full_access', async () => {
+    getSolicitudById.mockResolvedValue(solicitud());
+    await expect(requireSolicitudLectura(perfil({ id: 'e-1' }), 's-1')).resolves.toMatchObject({ soloLectura: false });
+  });
+
+  it('should_deny_when_branch_is_unrelated_or_role_is_not_jefe', async () => {
+    getSolicitudById.mockResolvedValue(solicitud());
+    getSucursalesOrigen.mockResolvedValueOnce([5]);
+    await expect(requireSolicitudLectura(jefe(), 's-1')).rejects.toThrow(MENSAJE_SIN_ACCESO_SOLICITUD);
+    await expect(requireSolicitudLectura(perfil({ sucursal_id: 9 }), 's-1')).rejects.toThrow(MENSAJE_SIN_ACCESO_SOLICITUD);
+  });
+});
+
+describe('requireDocumentoLectura', () => {
+  it('should_allow_jefe_of_departure_branch_and_reject_missing_document', async () => {
+    getSolicitudIdDeDocumento.mockResolvedValueOnce('s-1').mockResolvedValueOnce(null);
+    getSolicitudById.mockResolvedValue(solicitud());
+    getSucursalesOrigen.mockResolvedValueOnce([9]);
+    const jefe = perfil({ id: 'jl-9', rol: 'jefe_local', sucursal_id: 9 });
+    await expect(requireDocumentoLectura(jefe, 'd-1')).resolves.toBeUndefined();
+    await expect(requireDocumentoLectura(jefe, 'd-x')).rejects.toThrow('Documento no encontrado.');
+    await expect(requireDocumentoLectura(jefe, '')).rejects.toThrow('Documento inválido.');
   });
 });
 

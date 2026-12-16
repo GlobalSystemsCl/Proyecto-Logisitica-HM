@@ -74,7 +74,7 @@ export interface ControlEnvio {
   enviadosHoy: number;
   /** Correos no urgentes enviados hoy, por usuario. */
   noUrgentesHoy: Map<string, number>;
-  /** Último envío de este mismo aviso (evento + entidad), por usuario. */
+  /** Envío de este mismo aviso, solo si fue el último correo de la entidad a ese usuario. */
   ultimoEnvio: Map<string, string>;
 }
 
@@ -208,7 +208,7 @@ export class NotificacionService {
         return null;
       }
       const noUrgentesHoy = new Map<string, number>();
-      const ultimoEnvio = new Map<string, string>();
+      const ultimoPorUsuario = new Map<string, { evento: string; created_at: string }>();
       const filas = (propios.data ?? []) as Array<{
         usuario_id: string;
         evento: string;
@@ -218,11 +218,16 @@ export class NotificacionService {
       }>;
       for (const r of filas) {
         if (!r.urgente) noUrgentesHoy.set(r.usuario_id, (noUrgentesHoy.get(r.usuario_id) ?? 0) + 1);
-        if (r.evento === evento && r.entidad_id === entidadId) {
-          const previo = ultimoEnvio.get(r.usuario_id);
-          if (!previo || r.created_at > previo) ultimoEnvio.set(r.usuario_id, r.created_at);
+        if (r.entidad_id === entidadId) {
+          const previo = ultimoPorUsuario.get(r.usuario_id);
+          if (!previo || r.created_at > previo.created_at) ultimoPorUsuario.set(r.usuario_id, r);
         }
       }
+      // Solo es repetido si no hubo otro aviso en medio: despachar, revertir y
+      // volver a despachar en pocos minutos son tres noticias distintas.
+      const ultimoEnvio = new Map(
+        [...ultimoPorUsuario].filter(([, u]) => u.evento === evento).map(([id, u]) => [id, u.created_at] as const)
+      );
       return { enviadosHoy: total.count ?? 0, noUrgentesHoy, ultimoEnvio };
     } catch (err) {
       console.warn('[correos] Error al leer el registro de envíos; se envía sin topes.', err);

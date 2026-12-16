@@ -9,6 +9,8 @@ import { useConfirmacion } from '@/components/Confirmacion';
 export interface SolicitudConsultada {
   solicitud: SolicitudLista;
   usuario: { id: string; rol: UserRole };
+  /** Puede verla pero no comentar ni adjuntar (jefe de la sucursal de salida). */
+  soloLectura?: boolean;
 }
 
 interface Props {
@@ -39,6 +41,7 @@ export default function ModalConsultaSolicitud({ abierta, onClose }: Props) {
         puedeGestionarVehiculos={false}
         currentUserId={abierta.usuario.id}
         currentUserRol={abierta.usuario.rol}
+        soloLectura={abierta.soloLectura}
       />
       {dialogoConfirmacion}
     </div>,

@@ -172,7 +172,7 @@ export const DASHBOARD_CARDS: DashboardCard[] = [
     descripcion:
       'Seguimiento visual del traslado: calendarización, despacho, tránsito y entrega en destino.',
     acciones: [
-      'Calendarizar el traslado con su fecha tentativa',
+      'Programar el traslado con su fecha tentativa',
       'Despachar y confirmar el inicio del tránsito',
       'Recepcionar en destino y finalizar la entrega',
     ],

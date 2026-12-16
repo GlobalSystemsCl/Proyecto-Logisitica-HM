@@ -9,7 +9,7 @@
  *   pendiente            -> (huérfano, no usado en el flujo actual)
  *   priorizada           -> "Priorizada"
  *   asignada             -> "Asignada"
- *   calendarizada        -> "Calendarizada"
+ *   calendarizada        -> "Programada"
  *   despachada           -> "Despachada"   (agregado en DEV 2)
  *   en_transito          -> "En tránsito"
  *   entregada            -> "Recepcionada"
