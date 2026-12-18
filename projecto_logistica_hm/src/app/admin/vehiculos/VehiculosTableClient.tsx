@@ -44,6 +44,9 @@ import RevertirImportacionStock from '@/components/RevertirImportacionStock';
 import { soloSucursalesActivas } from '@/lib/sucursalActiva';
 import SelectorMarca from '@/components/SelectorMarca';
 import UbicacionMasivaExcel from '@/components/UbicacionMasivaExcel';
+import ExportarInventario from '@/components/ExportarInventario';
+import DetalleImportacionStock from '@/components/DetalleImportacionStock';
+import type { FilaDetalleImportacion } from '@/lib/detalleImportacion';
 import { modelosDeMarca, type MarcaCatalogo } from '@/lib/marcasVehiculo';
 import type { UserRole } from '@/types/auth.types';
 
@@ -227,6 +230,8 @@ export default function VehiculosTableClient({ vehiculos, marcas, catalogoMarcas
     type: 'success' | 'error';
     message: string;
     extra?: { importados?: number; duplicados?: number; errores?: number; marcasProcesadas?: number };
+    /** Detalle por fila de "Importar Stock". */
+    detalle?: FilaDetalleImportacion[];
   } | null>(null);
 
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
@@ -581,6 +586,7 @@ export default function VehiculosTableClient({ vehiculos, marcas, catalogoMarcas
           type: 'success',
           message: res.mensaje || 'Importación completada.',
           extra: { importados: res.importados, duplicados: res.duplicados, errores: res.errores, marcasProcesadas: res.marcasProcesadas },
+          detalle: res.detalle,
         });
         setShowResultModal(true);
         setIsImportModalOpen(false);
@@ -775,6 +781,14 @@ export default function VehiculosTableClient({ vehiculos, marcas, catalogoMarcas
           </button>
           <RevertirImportacionStock viewer={{ id: userId, rol: userRole as UserRole }} />
           <UbicacionMasivaExcel vehiculos={vehiculos} sucursales={sucursales} />
+          <ExportarInventario
+            vehiculos={vehiculos}
+            sucursales={todasLasSucursales}
+            onError={(mensaje) => {
+              setResultModal({ type: 'error', message: mensaje });
+              setShowResultModal(true);
+            }}
+          />
           <button
             onClick={() => {
               resetForm();
@@ -1787,7 +1801,7 @@ export default function VehiculosTableClient({ vehiculos, marcas, catalogoMarcas
       {/* Result Modal - popup encima de todo */}
       {showResultModal && resultModal && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-          <div className="bg-white border border-neutral-200 rounded-2xl w-full max-w-sm shadow-2xl max-h-[92vh] overflow-y-auto animate-in fade-in zoom-in-95">
+          <div className={`bg-white border border-neutral-200 rounded-2xl w-full ${resultModal.detalle ? 'max-w-3xl' : 'max-w-sm'} shadow-2xl max-h-[92vh] overflow-y-auto animate-in fade-in zoom-in-95`}>
             <div className="p-6 text-center space-y-4">
               <div className={`w-14 h-14 rounded-2xl mx-auto flex items-center justify-center ${
                 resultModal.type === 'success'
@@ -1805,7 +1819,14 @@ export default function VehiculosTableClient({ vehiculos, marcas, catalogoMarcas
                   {resultModal.type === 'success' ? 'Operación Exitosa' : 'Error'}
                 </h3>
                 <p className="text-sm text-neutral-500 mt-1">{resultModal.message}</p>
-                {resultModal.extra && (
+                {resultModal.detalle ? (
+                  <>
+                    {resultModal.extra?.marcasProcesadas !== undefined && (
+                      <p className="mt-2 text-xs text-neutral-500">Marcas procesadas: <strong>{resultModal.extra.marcasProcesadas}</strong></p>
+                    )}
+                    <DetalleImportacionStock detalle={resultModal.detalle} />
+                  </>
+                ) : resultModal.extra && (
                   <div className="mt-3 grid grid-cols-2 gap-2 text-xs text-neutral-600">
                     {resultModal.extra.importados !== undefined && (
                       <span className="bg-neutral-100 rounded-lg px-2 py-1 font-medium">Importados: <strong>{resultModal.extra.importados}</strong></span>

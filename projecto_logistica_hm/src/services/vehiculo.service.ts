@@ -4,6 +4,13 @@ import { Vehiculo, VehiculoConDisponibilidad, VehiculoEnSucursal, CreateVehiculo
 import { OrganizacionService } from '@/services/organizacion.service';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { mensajeErrorUsuario } from '@/lib/errores';
+import {
+  MOTIVO_DUPLICADO_INVENTARIO,
+  MOTIVO_SIN_CHASIS,
+  motivoChasisNoValido,
+  motivoDuplicadoEnArchivo,
+  type FilaDetalleImportacion,
+} from '@/lib/detalleImportacion';
 import { enLotes, obtenerTodasLasFilas } from '@/lib/paginacion';
 import { celda, columnasStock, esChasisValido, separarMarca, tieneColumnasMinimas } from '@/lib/importStock';
 import { LIMITE_IMPORTACIONES_LISTADAS, mensajeErrorReversion } from '@/lib/reversionImportacion';
@@ -420,19 +427,26 @@ export class VehiculoService {
    * Id de cada chasis (VIN) que existe en el inventario, en mayúsculas.
    * Consulta en grupos para no alargar la URL.
    */
-  static async idsPorChasis(chasis: string[]): Promise<{ ids: Map<string, string>; error?: string }> {
+  static async idsPorChasis(
+    chasis: string[]
+  ): Promise<{ ids: Map<string, string>; ubicaciones: Map<string, number | null>; error?: string }> {
     const ids = new Map<string, string>();
+    // Ubicación actual de cada VIN: el listado completo la usa para saltar las filas sin cambio.
+    const ubicaciones = new Map<string, number | null>();
     try {
       const admin = createAdminClient();
       const unicos = [...new Set(chasis.map((c) => c.trim().toUpperCase()).filter(Boolean))];
       for (const grupo of enLotes(unicos, TAMANO_GRUPO_IDS)) {
-        const { data, error } = await admin.from('vehiculo').select('id, chasis').in('chasis', grupo);
-        if (error) return { ids, error: mensajeErrorUsuario(error, 'No se pudieron leer los vehículos.') };
-        for (const v of (data ?? []) as Array<{ id: string; chasis: string }>) ids.set(v.chasis.toUpperCase(), v.id);
+        const { data, error } = await admin.from('vehiculo').select('id, chasis, ubicacion').in('chasis', grupo);
+        if (error) return { ids, ubicaciones, error: mensajeErrorUsuario(error, 'No se pudieron leer los vehículos.') };
+        for (const v of (data ?? []) as Array<{ id: string; chasis: string; ubicacion?: number | null }>) {
+          ids.set(v.chasis.toUpperCase(), v.id);
+          ubicaciones.set(v.chasis.toUpperCase(), v.ubicacion ?? null);
+        }
       }
-      return { ids };
+      return { ids, ubicaciones };
     } catch (err: unknown) {
-      return { ids, error: mensajeErrorUsuario(err, 'No se pudieron leer los vehículos.') };
+      return { ids, ubicaciones, error: mensajeErrorUsuario(err, 'No se pudieron leer los vehículos.') };
     }
   }
 
@@ -746,6 +760,8 @@ export class VehiculoService {
     duplicados?: number;
     errores?: number;
     marcasProcesadas?: number;
+    /** Qué pasó con cada fila del archivo (2026-12-18): importado, duplicado, con error o no importado. */
+    detalle?: FilaDetalleImportacion[];
     mensaje?: string;
     error?: string;
   }> {
@@ -753,7 +769,8 @@ export class VehiculoService {
       const admin = createAdminClient();
       const anioPorDefecto = opts?.anioPorDefecto ?? new Date().getFullYear();
 
-      const filas = VehiculoService.parseCSV(textoCSV);
+      const registros = VehiculoService.parseCSVConFilas(textoCSV);
+      const filas = registros.map((r) => r.celdas);
       if (filas.length === 0) {
         return { success: false, error: 'El archivo no contiene filas válidas.' };
       }
@@ -794,21 +811,41 @@ export class VehiculoService {
       let errores = 0;
       const pendientes: Record<string, unknown>[] = [];
       const erroresDetalle: string[] = [];
+      // Detalle por fila; `detallePendientes` va en el mismo orden que `pendientes`.
+      const detalle: FilaDetalleImportacion[] = [];
+      const detallePendientes: FilaDetalleImportacion[] = [];
+      /** Primera fila del archivo con cada chasis que se va a importar (para los repetidos). */
+      const filaDeChasis = new Map<string, number>();
 
-      for (const fila of filas.slice(1)) {
+      for (const { fila: numeroFila, celdas: fila } of registros.slice(1)) {
         const chasis = celda(fila, c.chasis).toUpperCase();
+        const base = {
+          fila: numeroFila,
+          chasis,
+          marca: celda(fila, c.marcaCompleta) || celda(fila, c.marca),
+          modelo: celda(fila, c.modelo),
+          ubicacion: celda(fila, c.ubicacion),
+        };
         if (!chasis) {
           errores++;
           erroresDetalle.push('Fila sin chasis');
+          detalle.push({ ...base, categoria: 'error', motivo: MOTIVO_SIN_CHASIS });
           continue;
         }
         if (!esChasisValido(chasis)) {
           errores++;
           erroresDetalle.push(`Chasis no válido: ${chasis}`);
+          detalle.push({ ...base, categoria: 'error', motivo: motivoChasisNoValido(chasis) });
           continue;
         }
         if (chasisExistentes.has(chasis)) {
           duplicados++;
+          const filaOriginal = filaDeChasis.get(chasis);
+          detalle.push({
+            ...base,
+            categoria: 'duplicado',
+            motivo: filaOriginal != null ? motivoDuplicadoEnArchivo(filaOriginal) : MOTIVO_DUPLICADO_INVENTARIO,
+          });
           continue;
         }
 
@@ -849,6 +886,10 @@ export class VehiculoService {
           precio,
           ubicacion: sucursalId,
         });
+        const filaImportada: FilaDetalleImportacion = { ...base, marca: marcaNombre || base.marca, categoria: 'importado', motivo: '' };
+        detalle.push(filaImportada);
+        detallePendientes.push(filaImportada);
+        filaDeChasis.set(chasis, numeroFila);
         chasisExistentes.add(chasis);
         importados++;
       }
@@ -881,7 +922,12 @@ export class VehiculoService {
         if (error) {
           errores += lote.length;
           fallidos += lote.length;
-          erroresDetalle.push(mensajeErrorUsuario(error, `Error al importar el lote ${i / 500 + 1}.`));
+          const motivo = mensajeErrorUsuario(error, `Error al importar el lote ${i / 500 + 1}.`);
+          erroresDetalle.push(motivo);
+          for (const f of detallePendientes.slice(i, i + 500)) {
+            f.categoria = 'no_importado';
+            f.motivo = `No se pudo guardar: ${motivo}`;
+          }
         }
       }
       if (importacionId && fallidos > 0) {
@@ -899,6 +945,7 @@ export class VehiculoService {
         duplicados,
         errores,
         marcasProcesadas: nombresMarca.size,
+        detalle,
         mensaje:
           `Importación completada: ${importados} vehículos importados, ${duplicados} duplicados omitidos, ` +
           `${errores} errores${erroresDetalle.length > 0 ? ` (${erroresDetalle.slice(0, 5).join('; ')})` : ''}.`,
@@ -965,6 +1012,14 @@ export class VehiculoService {
   // --------------------------------------------------------------------------
 
   static parseCSV(texto: string): string[][] {
+    return VehiculoService.parseCSVConFilas(texto).map((r) => r.celdas);
+  }
+
+  /**
+   * Como `parseCSV`, pero cada registro lleva su número de fila en el archivo
+   * (contando las filas en blanco, que se omiten): lo usa el detalle de la importación.
+   */
+  static parseCSVConFilas(texto: string): Array<{ fila: number; celdas: string[] }> {
     const rows: string[][] = [];
     let current = '';
     let inQuotes = false;
@@ -1001,7 +1056,9 @@ export class VehiculoService {
       cells.push(current);
       rows.push(cells);
     }
-    return rows.filter((r) => r.some((c) => c.trim() !== ''));
+    return rows
+      .map((celdas, i) => ({ fila: i + 1, celdas }))
+      .filter((r) => r.celdas.some((c) => c.trim() !== ''));
   }
 
   /** Detecta si el encabezado usa tabulaciones como separador principal (TSV). */

@@ -462,6 +462,20 @@ export const PREGUNTAS_FAQ: readonly PreguntaFaq[] = [
   {
     vista: 'inventario',
     roles: GESTION_INVENTARIO,
+    pregunta: '¿Cómo exporto todo el inventario y cambio ubicaciones desde ese archivo?',
+    respuesta:
+      'Usa "Exportar": descarga todos los vehículos, tengan o no ubicación, con las mismas columnas que la plantilla de ubicaciones (VIN, ID Sucursal, Marca y Modelo), pero con la ID Sucursal donde está cada vehículo ya completada (vacía si no tiene ubicación). Para cambiar ubicaciones, cambia la ID Sucursal de los vehículos que quieras mover y sube el archivo completo en "Ubicación por Excel". Solo cambian los vehículos cuya sucursal modificaste: las filas que siguen con la misma sucursal se cuentan como "sin cambios" y no se informan como error. Con este archivo no se puede quitar una ubicación (una celda vacía deja el vehículo igual). No hay límite de filas.',
+  },
+  {
+    vista: 'inventario',
+    roles: GESTION_INVENTARIO,
+    pregunta: '¿Cómo veo qué pasó con cada fila de una importación de stock?',
+    respuesta:
+      'Al terminar "Importar Stock", el resumen muestra una tabla con pestañas: Importados (vehículos nuevos), Duplicados (el chasis ya estaba en el inventario o se repite en el archivo, con la fila donde aparece primero), Con error (fila sin chasis o con un chasis que no tiene 17 caracteres) y No importados (filas válidas que no se pudieron guardar). Cada fila muestra su número en el archivo, chasis, marca, modelo, ubicación y motivo. Con "Descargar detalle (.xlsx)" bajas la tabla completa.',
+  },
+  {
+    vista: 'inventario',
+    roles: GESTION_INVENTARIO,
     pregunta: '¿Cómo elijo la marca al registrar un vehículo?',
     respuesta:
       'En "Registrar Vehículo" busca la marca por su código (HY) o su nombre (HYUNDAI) y elígela de la lista del catálogo. Si no existe, elige "Crear marca", completa su código y nombre, y queda creada en el catálogo. El modelo sugiere los que ya existen para esa marca; si es uno nuevo, escríbelo.',

@@ -19,8 +19,8 @@ export const COLUMNA_MARCA = 'Marca';
 export const COLUMNA_MODELO = 'Modelo';
 export const HOJA_PLANTILLA = 'Ubicaciones';
 export const HOJA_SUCURSALES = 'Sucursales';
-/** Filas que se aceptan por carga (el inventario completo cabe de sobra). */
-export const MAX_FILAS_PLANTILLA_UBICACION = 3000;
+// Sin tope de filas (2026-12-18): el listado completo de "Exportar" se vuelve a
+// subir entero, sea cual sea el tamaño del inventario.
 
 const ALIAS_VIN = ['vin', 'chasis', 'n° chasis', 'nro chasis'];
 const ALIAS_UBICACION = ['id sucursal', 'id de sucursal', 'id sucursales', 'id', 'ubicacion', 'sucursal'];
@@ -110,9 +110,6 @@ export function leerPlantillaUbicacion(
     filas.push({ fila: i + 2, vin, ubicacion });
   });
   if (filas.length === 0) return { error: 'El archivo no tiene vehículos.' };
-  if (filas.length > MAX_FILAS_PLANTILLA_UBICACION) {
-    return { error: `El archivo tiene ${filas.length} filas; el máximo es ${MAX_FILAS_PLANTILLA_UBICACION}.` };
-  }
   return { filas };
 }
 
@@ -166,11 +163,44 @@ export function analizarPlantillaUbicacion(
   };
 }
 
-/** Resumen de la carga para mostrar al usuario. */
-export function resumenCargaUbicaciones(r: { movidos: number; noActualizados: number; sinUbicacion: number }): string {
+/**
+ * Listado completo de "Exportar" (2026-12-18): separa las filas cuya ID Sucursal
+ * es la sucursal donde el vehículo ya está. No se tocan ni se informan como
+ * error (aunque el vehículo esté reservado o en traslado); solo se cuentan. La
+ * plantilla de ubicaciones trae únicamente vehículos sin ubicación, así que con
+ * ella esto nunca separa nada.
+ */
+export function separarFilasSinCambio(
+  filas: FilaPlantillaUbicacion[],
+  ubicacionActual: ReadonlyMap<string, number | null>,
+  sucursales: SucursalPlantilla[],
+): { filas: FilaPlantillaUbicacion[]; sinCambios: number } {
+  const resto: FilaPlantillaUbicacion[] = [];
+  let sinCambios = 0;
+  for (const f of filas) {
+    const actual = f.ubicacion ? ubicacionActual.get(f.vin) : undefined;
+    if (actual != null) {
+      const codigo = codigoDesdeUbicacion(f.ubicacion);
+      const sucursal = codigo ? sucursalPorCodigo(sucursales, codigo) : null;
+      if (sucursal && sucursal.id === actual) {
+        sinCambios++;
+        continue;
+      }
+    }
+    resto.push(f);
+  }
+  return { filas: resto, sinCambios };
+}
+
+/**
+ * Resumen de la carga para mostrar al usuario. "Sin cambios" solo aparece
+ * cuando hay (listado completo): con la plantilla el texto es el de siempre.
+ */
+export function resumenCargaUbicaciones(r: { movidos: number; noActualizados: number; sinUbicacion: number; sinCambios?: number }): string {
   const partes = [`${r.movidos} vehículo(s) cambiaron de ubicación.`];
   if (r.noActualizados > 0) partes.push(`${r.noActualizados} no se actualizaron (ver detalle).`);
   if (r.sinUbicacion > 0) partes.push(`${r.sinUbicacion} fila(s) sin ubicación quedaron igual.`);
+  if (r.sinCambios && r.sinCambios > 0) partes.push(`${r.sinCambios} sin cambios (ya estaban en esa sucursal).`);
   return partes.join(' ');
 }
 
@@ -212,6 +242,72 @@ export async function crearPlantillaUbicaciones(
     // direcciones como texto ("B10" antes que "B2") y escribe rangos que se
     // pisan (B2:B798 y B10:B798), que Excel puede marcar como contenido dañado.
     (hoja as unknown as HojaConValidaciones).dataValidations.add(rangoListaUbicacion(vehiculos.length), {
+      type: 'list',
+      allowBlank: true,
+      formulae: [`${HOJA_SUCURSALES}!$A$2:$A$${opciones.length + 1}`],
+      showErrorMessage: true,
+      errorTitle: 'Ubicación',
+      error: 'Elige una sucursal de la lista.',
+    });
+  }
+  return libro;
+}
+
+/** Vehículo del listado completo: su ubicación actual llena la columna ID Sucursal. */
+export interface VehiculoExportacion {
+  chasis: string;
+  marca?: string | null;
+  modelo?: string | null;
+  ubicacion: number | null;
+}
+
+/**
+ * Filas del listado completo, en el formato de la plantilla de ubicaciones:
+ * todos los vehículos ordenados por VIN, con ID Sucursal = código visible de la
+ * sucursal donde están (vacío si no tienen ubicación).
+ */
+export function filasExportacionInventario(
+  vehiculos: VehiculoExportacion[],
+  sucursales: SucursalPlantilla[],
+): Array<Record<string, string>> {
+  const porId = new Map(sucursales.map((s) => [s.id, s]));
+  return [...vehiculos]
+    .sort((a, b) => a.chasis.localeCompare(b.chasis))
+    .map((v) => {
+      const sucursal = v.ubicacion != null ? porId.get(v.ubicacion) : undefined;
+      return {
+        [COLUMNA_VIN]: v.chasis,
+        [COLUMNA_UBICACION]: sucursal ? codigoVisibleSucursal(sucursal) : v.ubicacion != null ? String(v.ubicacion) : '',
+        [COLUMNA_MARCA]: v.marca ?? '',
+        [COLUMNA_MODELO]: v.modelo ?? '',
+      };
+    });
+}
+
+/**
+ * Botón "Exportar" (2026-12-18): el inventario completo, tengan o no ubicación,
+ * en el mismo formato que la plantilla (hojas Ubicaciones y Sucursales, lista
+ * desplegable en ID Sucursal) para que se pueda volver a subir en "Ubicación
+ * por Excel". No cambia la plantilla: es otra función.
+ */
+export async function crearExportacionInventario(vehiculos: VehiculoExportacion[], sucursales: SucursalPlantilla[]): Promise<Workbook> {
+  const opciones = opcionesSucursalPlantilla(sucursales);
+  const filas = filasExportacionInventario(vehiculos, sucursales);
+  const libro = await crearLibroExcel(
+    [
+      { nombre: HOJA_PLANTILLA, filas, encabezados: [COLUMNA_VIN, COLUMNA_UBICACION, COLUMNA_MARCA, COLUMNA_MODELO] },
+      {
+        nombre: HOJA_SUCURSALES,
+        filas: opciones.map((o) => ({ [COLUMNA_UBICACION]: o.id, Nombre: o.nombre })),
+        encabezados: [COLUMNA_UBICACION, 'Nombre'],
+      },
+    ],
+    null,
+  );
+  const hoja = libro.getWorksheet(HOJA_PLANTILLA)!;
+  hoja.getColumn(2).width = 14;
+  if (opciones.length > 0 && filas.length > 0) {
+    (hoja as unknown as HojaConValidaciones).dataValidations.add(rangoListaUbicacion(filas.length), {
       type: 'list',
       allowBlank: true,
       formulae: [`${HOJA_SUCURSALES}!$A$2:$A$${opciones.length + 1}`],

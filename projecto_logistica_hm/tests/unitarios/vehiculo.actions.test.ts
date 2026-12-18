@@ -190,6 +190,23 @@ describe('importVehiculosAction (auditoría R2)', () => {
     expect((registrarAuditoria.mock.calls[0] as unknown[])[2]).toBe(IMP_ID);
     expect(res).toEqual(expect.objectContaining({ success: true, importacionId: IMP_ID }));
   });
+
+  it('should_return_row_detail_from_the_service', async () => {
+    const detalle = [{ fila: 2, chasis: vehiculo.chasis, marca: 'TOY', modelo: 'Corolla', ubicacion: '', categoria: 'importado', motivo: '' }];
+    svc.importVehiculosCSV.mockResolvedValue({ success: true, total: 1, importados: 1, duplicados: 0, errores: 0, detalle });
+
+    const res = await actions.importVehiculosAction({ csv: 'a;b' });
+
+    expect(res).toEqual(expect.objectContaining({ success: true, detalle }));
+  });
+
+  it('should_return_empty_detail_when_service_has_none', async () => {
+    svc.importVehiculosCSV.mockResolvedValue({ success: true, total: 1, importados: 1, duplicados: 0, errores: 0 });
+
+    const res = await actions.importVehiculosAction({ csv: 'a;b' });
+
+    expect(res).toEqual(expect.objectContaining({ detalle: [] }));
+  });
 });
 
 describe('getImportacionesStockAction', () => {
@@ -488,5 +505,65 @@ describe('cambiarUbicacionPorPlantillaAction', () => {
 
     expect(res.success).toBe(false);
     expect(svc.idsPorChasis).not.toHaveBeenCalled();
+  });
+
+  it('should_skip_unchanged_rows_without_error_when_full_list_has_a_reserved_vehicle', async () => {
+    // Listado completo de "Exportar": VIN_B está reservado y sigue en la misma sucursal.
+    getCurrentUserProfile.mockResolvedValue(perfil());
+    svc.idsPorChasis.mockResolvedValue({
+      ids: new Map([[VIN_A, 'v-a'], [VIN_B, 'v-b'], [VIN_C, 'v-c']]),
+      ubicaciones: new Map([[VIN_A, 101], [VIN_B, 409], [VIN_C, null]]),
+    });
+    svc.cambiarUbicacionMasiva.mockResolvedValue({ success: true, movidos: [{ id: 'v-a', chasis: VIN_A, ubicacion: 101 }], omitidos: [] });
+
+    const res = await actions.cambiarUbicacionPorPlantillaAction([
+      { fila: 2, vin: VIN_A, ubicacion: '119B' },
+      { fila: 3, vin: VIN_B, ubicacion: '119B' },
+      { fila: 4, vin: VIN_C, ubicacion: '' },
+    ]);
+
+    expect(svc.cambiarUbicacionMasiva).toHaveBeenCalledTimes(1);
+    expect(svc.cambiarUbicacionMasiva).toHaveBeenCalledWith(['v-a'], 409);
+    expect(res).toMatchObject({ success: true, movidos: 1, sinCambios: 1, sinUbicacion: 1, errores: [] });
+    expect(res.mensaje).toBe(
+      '1 vehículo(s) cambiaron de ubicación. 1 fila(s) sin ubicación quedaron igual. 1 sin cambios (ya estaban en esa sucursal).'
+    );
+  });
+
+  it('should_keep_template_result_and_message_when_vehicles_have_no_location', async () => {
+    // Regresión: la plantilla de ubicaciones (vehículos sin ubicación) da el mismo resultado de siempre.
+    getCurrentUserProfile.mockResolvedValue(perfil());
+    svc.idsPorChasis.mockResolvedValue({
+      ids: new Map([[VIN_A, 'v-a'], [VIN_B, 'v-b']]),
+      ubicaciones: new Map([[VIN_A, null], [VIN_B, null]]),
+    });
+    svc.cambiarUbicacionMasiva.mockResolvedValue({
+      success: true,
+      movidos: [{ id: 'v-a', chasis: VIN_A, ubicacion: null }],
+      omitidos: [{ id: 'v-b', chasis: VIN_B, motivo: 'Reservado en una solicitud activa.' }],
+    });
+
+    const res = await actions.cambiarUbicacionPorPlantillaAction([
+      { fila: 2, vin: VIN_A, ubicacion: '119B · ACOPIO' },
+      { fila: 3, vin: VIN_B, ubicacion: '119B' },
+      { fila: 4, vin: VIN_C, ubicacion: '' },
+    ]);
+
+    expect(svc.cambiarUbicacionMasiva).toHaveBeenCalledWith(['v-a', 'v-b'], 409);
+    expect(res).toMatchObject({ success: true, movidos: 1, sinUbicacion: 1, sinCambios: 0 });
+    expect(res.errores).toEqual([{ fila: 3, vin: VIN_B, motivo: 'Reservado en una solicitud activa.' }]);
+    expect(res.mensaje).toBe(
+      '1 vehículo(s) cambiaron de ubicación. 1 no se actualizaron (ver detalle). 1 fila(s) sin ubicación quedaron igual.'
+    );
+  });
+
+  it('should_accept_files_with_more_than_3000_rows', async () => {
+    getCurrentUserProfile.mockResolvedValue(perfil());
+    svc.idsPorChasis.mockResolvedValue({ ids: new Map(), ubicaciones: new Map() });
+    const filas = Array.from({ length: 3500 }, (_, i) => ({ fila: i + 2, vin: VIN_A, ubicacion: '' }));
+
+    const res = await actions.cambiarUbicacionPorPlantillaAction(filas);
+
+    expect(res).toMatchObject({ success: true, sinUbicacion: 3500 });
   });
 });

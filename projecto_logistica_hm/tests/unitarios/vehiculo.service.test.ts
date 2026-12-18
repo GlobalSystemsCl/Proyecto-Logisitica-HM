@@ -814,6 +814,76 @@ describe('VehiculoService', () => {
       expect(update?.[1]).toEqual({ importados: 0, errores: 3 });
       expect(admin.callsTo('importacion_stock')).toContainEqual(['eq', 'id', res.importacionId]);
     });
+
+    it('should_return_row_detail_with_imported_repeated_in_file_and_error_rows', async () => {
+      admin.results.sucursal = [{ data: [], error: null }];
+      admin.results.vehiculo = [{ data: [], error: null }, { data: null, error: null }];
+
+      const res = await VehiculoService.importVehiculosCSV(CSV);
+
+      expect(res.detalle?.map((d) => [d.fila, d.chasis, d.categoria, d.motivo])).toEqual([
+        [2, CHASIS_VALIDO, 'importado', ''],
+        [3, 'JTMW1RF79KD123456', 'importado', ''],
+        [4, CHASIS_VALIDO, 'duplicado', 'Repetido en el archivo (ya viene en la fila 2).'],
+        [5, '', 'error', 'Fila sin chasis.'],
+      ]);
+      expect(res.detalle?.[1]).toMatchObject({ modelo: 'Sportage' });
+      // Los contadores no cambian.
+      expect([res.importados, res.duplicados, res.errores]).toEqual([2, 1, 1]);
+    });
+
+    it('should_mark_duplicates_already_in_inventory_and_invalid_chassis', async () => {
+      admin.results.sucursal = [{ data: [], error: null }];
+      admin.results.vehiculo = [{ data: [{ chasis: CHASIS_VALIDO }], error: null }];
+      const csv = ['Marca,Modelo,Chasis,Ubicación', `TOY,Corolla,${CHASIS_VALIDO},101`, 'TOY,Yaris,CORTO,'].join('\n');
+
+      const res = await VehiculoService.importVehiculosCSV(csv);
+
+      expect(res.detalle).toEqual([
+        { fila: 2, chasis: CHASIS_VALIDO, marca: 'TOY', modelo: 'Corolla', ubicacion: '101', categoria: 'duplicado', motivo: 'Ya estaba en el inventario.' },
+        { fila: 3, chasis: 'CORTO', marca: 'TOY', modelo: 'Yaris', ubicacion: '', categoria: 'error', motivo: 'Chasis no válido (5 caracteres; debe tener 17).' },
+      ]);
+    });
+
+    it('should_mark_rows_of_a_failed_batch_as_not_imported', async () => {
+      admin.results.sucursal = [{ data: [], error: null }];
+      admin.results.vehiculo = [{ data: [], error: null }, { data: null, error: { message: 'boom' } }];
+
+      const res = await VehiculoService.importVehiculosCSV(CSV);
+
+      const noImportados = res.detalle?.filter((d) => d.categoria === 'no_importado') ?? [];
+      expect(noImportados.map((d) => d.fila)).toEqual([2, 3]);
+      expect(noImportados[0].motivo).toMatch(/^No se pudo guardar: /);
+      expect(res.detalle?.some((d) => d.categoria === 'importado')).toBe(false);
+    });
+
+    it('should_keep_file_row_numbers_when_there_are_blank_lines', async () => {
+      admin.results.sucursal = [{ data: [], error: null }];
+      admin.results.vehiculo = [{ data: [], error: null }, { data: null, error: null }];
+      const csv = ['Marca,Modelo,Chasis', '', `TOY,Corolla,${CHASIS_VALIDO}`].join('\n');
+
+      const res = await VehiculoService.importVehiculosCSV(csv);
+
+      expect(res.detalle?.map((d) => d.fila)).toEqual([3]);
+    });
+  });
+
+  describe('parseCSVConFilas', () => {
+    it('should_number_records_from_one_skipping_blank_lines', () => {
+      expect(VehiculoService.parseCSVConFilas('a,b\n\n1,"x,y"\n')).toEqual([
+        { fila: 1, celdas: ['a', 'b'] },
+        { fila: 3, celdas: ['1', 'x,y'] },
+      ]);
+    });
+
+    it('should_return_empty_list_when_text_is_empty', () => {
+      expect(VehiculoService.parseCSVConFilas('')).toEqual([]);
+    });
+
+    it('should_match_parseCSV_cells', () => {
+      const texto = 'Marca;Modelo\nTOY;Corolla';
+      expect(VehiculoService.parseCSVConFilas(texto).map((r) => r.celdas)).toEqual(VehiculoService.parseCSV(texto));
+    });
   });
 });
 
@@ -936,6 +1006,26 @@ describe('VehiculoService.idsPorChasis', () => {
     expect(res.error).toBeUndefined();
     expect([...res.ids]).toEqual([['LB3G43S71TX401167', 'v-1']]);
     expect(admin.callsTo('vehiculo')).toContainEqual(['in', 'chasis', ['LB3G43S71TX401167', 'MA1NZ2NP1T2E76415']]);
+  });
+
+  it('should_return_current_location_of_each_vin', async () => {
+    admin.results.vehiculo = [
+      {
+        data: [
+          { id: 'v-1', chasis: 'LB3G43S71TX401167', ubicacion: 101 },
+          { id: 'v-2', chasis: 'MA1NZ2NP1T2E76415', ubicacion: null },
+        ],
+        error: null,
+      },
+    ];
+
+    const res = await VehiculoService.idsPorChasis(['LB3G43S71TX401167', 'MA1NZ2NP1T2E76415']);
+
+    expect([...res.ubicaciones]).toEqual([
+      ['LB3G43S71TX401167', 101],
+      ['MA1NZ2NP1T2E76415', null],
+    ]);
+    expect(admin.callsTo('vehiculo')).toContainEqual(['select', 'id, chasis, ubicacion']);
   });
 
   it('should_return_error_when_query_fails', async () => {

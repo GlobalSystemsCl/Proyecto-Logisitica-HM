@@ -16,8 +16,8 @@ import { enLotes } from '@/lib/paginacion';
 import { MAX_CAMBIO_UBICACION, type VehiculoUbicacion } from '@/lib/ubicacionMasiva';
 import {
   analizarPlantillaUbicacion,
-  MAX_FILAS_PLANTILLA_UBICACION,
   resumenCargaUbicaciones,
+  separarFilasSinCambio,
   type ErrorFilaUbicacion,
   type FilaPlantillaUbicacion,
 } from '@/lib/plantillaUbicacion';
@@ -148,6 +148,8 @@ export interface ResultadoCargaUbicaciones {
   success: boolean;
   movidos: number;
   sinUbicacion: number;
+  /** Filas cuya sucursal es la que el vehículo ya tiene (listado completo de "Exportar"): no se tocan. */
+  sinCambios?: number;
   /** Filas que no se actualizaron, con el motivo (VIN no válido, sucursal desconocida, reservado...). */
   errores: ErrorFilaUbicacion[];
   mensaje?: string;
@@ -158,15 +160,17 @@ export interface ResultadoCargaUbicaciones {
  * Cambio de ubicación masivo con la plantilla Excel (2026-11-23): recibe las
  * filas VIN + Ubicación y mueve solo esos vehículos, con las mismas reglas que
  * "Asignar ubicación" (no mueve reservados, entregados ni en traslado).
+ *
+ * También recibe el listado completo de "Exportar" (2026-12-18): antes de
+ * analizar se apartan las filas cuya sucursal es la que el vehículo ya tiene
+ * (`separarFilasSinCambio`), que solo se cuentan. La plantilla trae vehículos
+ * sin ubicación, así que para ella el resultado es el de siempre. Sin tope de filas.
  */
 export async function cambiarUbicacionPorPlantillaAction(filas: FilaPlantillaUbicacion[]): Promise<ResultadoCargaUbicaciones> {
   const vacio = { movidos: 0, sinUbicacion: 0, errores: [] as ErrorFilaUbicacion[] };
   try {
     const profile = await verifyVehiculoPermission();
     if (!Array.isArray(filas) || filas.length === 0) return { success: false, ...vacio, error: 'El archivo no tiene vehículos.' };
-    if (filas.length > MAX_FILAS_PLANTILLA_UBICACION) {
-      return { success: false, ...vacio, error: `El máximo es ${MAX_FILAS_PLANTILLA_UBICACION} filas por archivo.` };
-    }
     const limpias: FilaPlantillaUbicacion[] = filas.map((f) => ({
       fila: Number(f?.fila) || 0,
       vin: String(f?.vin ?? '').trim().toUpperCase(),
@@ -174,12 +178,15 @@ export async function cambiarUbicacionPorPlantillaAction(filas: FilaPlantillaUbi
     }));
 
     const sucursales = await SucursalesService.getSucursales({ incluirInactivas: true });
-    const analisis = analizarPlantillaUbicacion(limpias, sucursales);
-    const errores = [...analisis.errores];
-    const filaDeVin = new Map(limpias.map((f) => [f.vin, f.fila]));
-
-    const { ids, error } = await VehiculoService.idsPorChasis(analisis.grupos.flatMap((g) => g.vins));
+    const { ids, ubicaciones, error } = await VehiculoService.idsPorChasis(
+      limpias.filter((f) => f.ubicacion).map((f) => f.vin)
+    );
     if (error) return { success: false, ...vacio, error };
+
+    const { filas: aAplicar, sinCambios } = separarFilasSinCambio(limpias, ubicaciones ?? new Map(), sucursales);
+    const analisis = analizarPlantillaUbicacion(aAplicar, sucursales);
+    const errores = [...analisis.errores];
+    const filaDeVin = new Map(aAplicar.map((f) => [f.vin, f.fila]));
 
     let movidos = 0;
     for (const grupo of analisis.grupos) {
@@ -215,8 +222,9 @@ export async function cambiarUbicacionPorPlantillaAction(filas: FilaPlantillaUbi
       success: true,
       movidos,
       sinUbicacion: analisis.sinUbicacion,
+      sinCambios,
       errores,
-      mensaje: resumenCargaUbicaciones({ movidos, noActualizados: errores.length, sinUbicacion: analisis.sinUbicacion }),
+      mensaje: resumenCargaUbicaciones({ movidos, noActualizados: errores.length, sinUbicacion: analisis.sinUbicacion, sinCambios }),
     };
   } catch (err: unknown) {
     return { success: false, ...vacio, error: mensajeErrorUsuario(err, 'Error inesperado') };
@@ -298,6 +306,7 @@ export async function importVehiculosAction(data: ImportVehiculosData) {
       duplicados: result.duplicados,
       errores: result.errores,
       marcasProcesadas: result.marcasProcesadas,
+      detalle: result.detalle ?? [],
     };
   } catch (err: unknown) {
     const msg = mensajeErrorUsuario(err, 'Error inesperado');

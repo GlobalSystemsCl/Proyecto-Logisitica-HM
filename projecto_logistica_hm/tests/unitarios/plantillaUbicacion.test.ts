@@ -7,14 +7,16 @@ beforeAll(async () => {
 import {
   analizarPlantillaUbicacion,
   codigoDesdeUbicacion,
+  crearExportacionInventario,
   crearPlantillaUbicaciones,
+  filasExportacionInventario,
   HOJA_PLANTILLA,
   HOJA_SUCURSALES,
   leerPlantillaUbicacion,
-  MAX_FILAS_PLANTILLA_UBICACION,
   opcionesSucursalPlantilla,
   rangoListaUbicacion,
   resumenCargaUbicaciones,
+  separarFilasSinCambio,
   sucursalPorCodigo,
   vehiculosParaPlantillaUbicacion,
 } from '@/lib/plantillaUbicacion';
@@ -123,9 +125,57 @@ describe('leerPlantillaUbicacion', () => {
     expect(leerPlantillaUbicacion([['VIN', 'Ubicación']]).error).toMatch(/no tiene vehículos/);
   });
 
-  it('should_fail_when_file_exceeds_row_limit', () => {
-    const filas = Array.from({ length: MAX_FILAS_PLANTILLA_UBICACION + 1 }, () => [VIN_A, '101']);
-    expect(leerPlantillaUbicacion([['VIN', 'Ubicación'], ...filas]).error).toMatch(/máximo/);
+  it('should_accept_any_number_of_rows_when_file_is_large', () => {
+    // Sin tope (2026-12-18): antes se rechazaban más de 3000 filas.
+    const filas = Array.from({ length: 5000 }, () => [VIN_A, '101']);
+    const res = leerPlantillaUbicacion([['VIN', 'ID Sucursal'], ...filas]);
+    expect(res.error).toBeUndefined();
+    expect(res.filas).toHaveLength(5000);
+  });
+});
+
+describe('separarFilasSinCambio', () => {
+  it('should_skip_rows_whose_branch_is_the_current_location', () => {
+    const res = separarFilasSinCambio(
+      [
+        { fila: 2, vin: VIN_A, ubicacion: '119B' },
+        { fila: 3, vin: VIN_B, ubicacion: '101' },
+        { fila: 4, vin: 'WBA3A5C50FF123456', ubicacion: '' },
+      ],
+      new Map([[VIN_A, 409], [VIN_B, 119], ['WBA3A5C50FF123456', 101]]),
+      SUCURSALES,
+    );
+    expect(res.sinCambios).toBe(1);
+    expect(res.filas.map((f) => f.fila)).toEqual([3, 4]);
+  });
+
+  it('should_keep_every_row_when_vehicles_have_no_location', () => {
+    // Plantilla de ubicaciones: solo trae vehículos sin ubicación, así que no separa nada.
+    const filas = [
+      { fila: 2, vin: VIN_A, ubicacion: '101' },
+      { fila: 3, vin: VIN_B, ubicacion: '119B' },
+    ];
+    const res = separarFilasSinCambio(filas, new Map([[VIN_A, null]]), SUCURSALES);
+    expect(res).toEqual({ filas, sinCambios: 0 });
+  });
+
+  it('should_treat_row_as_unchanged_when_current_branch_is_deactivated', () => {
+    const res = separarFilasSinCambio([{ fila: 2, vin: VIN_A, ubicacion: '130' }], new Map([[VIN_A, 130]]), SUCURSALES);
+    expect(res.sinCambios).toBe(1);
+    expect(res.filas).toEqual([]);
+  });
+
+  it('should_keep_row_when_code_is_unknown_or_vin_is_not_in_inventory', () => {
+    const res = separarFilasSinCambio(
+      [
+        { fila: 2, vin: VIN_A, ubicacion: 'LONQUÉN' },
+        { fila: 3, vin: VIN_B, ubicacion: '101' },
+      ],
+      new Map([[VIN_A, 119]]),
+      SUCURSALES,
+    );
+    expect(res.sinCambios).toBe(0);
+    expect(res.filas).toHaveLength(2);
   });
 });
 
@@ -175,6 +225,79 @@ describe('resumenCargaUbicaciones', () => {
     expect(resumenCargaUbicaciones({ movidos: 2, noActualizados: 1, sinUbicacion: 3 })).toBe(
       '2 vehículo(s) cambiaron de ubicación. 1 no se actualizaron (ver detalle). 3 fila(s) sin ubicación quedaron igual.',
     );
+  });
+
+  it('should_keep_the_template_message_when_there_are_no_unchanged_rows', () => {
+    expect(resumenCargaUbicaciones({ movidos: 2, noActualizados: 1, sinUbicacion: 3, sinCambios: 0 })).toBe(
+      '2 vehículo(s) cambiaron de ubicación. 1 no se actualizaron (ver detalle). 3 fila(s) sin ubicación quedaron igual.',
+    );
+  });
+
+  it('should_mention_unchanged_rows_when_full_list_has_them', () => {
+    expect(resumenCargaUbicaciones({ movidos: 2, noActualizados: 0, sinUbicacion: 0, sinCambios: 120 })).toBe(
+      '2 vehículo(s) cambiaron de ubicación. 120 sin cambios (ya estaban en esa sucursal).',
+    );
+  });
+});
+
+describe('filasExportacionInventario', () => {
+  it('should_list_all_vehicles_sorted_by_vin_with_current_branch_code', () => {
+    const filas = filasExportacionInventario(
+      [
+        { chasis: VIN_B, marca: 'MAZDA', modelo: 'CX-5', ubicacion: 409 },
+        { chasis: VIN_A, marca: 'HYUNDAI', modelo: 'TUCSON', ubicacion: null },
+        { chasis: 'WBA3A5C50FF123456', ubicacion: 130 },
+      ],
+      SUCURSALES,
+    );
+    expect(filas).toEqual([
+      { VIN: VIN_A, 'ID Sucursal': '', Marca: 'HYUNDAI', Modelo: 'TUCSON' },
+      { VIN: VIN_B, 'ID Sucursal': '119B', Marca: 'MAZDA', Modelo: 'CX-5' },
+      { VIN: 'WBA3A5C50FF123456', 'ID Sucursal': '130', Marca: '', Modelo: '' },
+    ]);
+  });
+
+  it('should_use_location_id_when_branch_is_not_in_list', () => {
+    const filas = filasExportacionInventario([{ chasis: VIN_A, ubicacion: 999 }], SUCURSALES);
+    expect(filas[0]['ID Sucursal']).toBe('999');
+  });
+
+  it('should_return_empty_list_when_there_are_no_vehicles', () => {
+    expect(filasExportacionInventario([], SUCURSALES)).toEqual([]);
+  });
+});
+
+describe('crearExportacionInventario', () => {
+  it('should_build_a_file_that_the_location_template_reader_accepts', async () => {
+    const libro = await crearExportacionInventario(
+      [
+        { chasis: VIN_B, marca: 'MAZDA', modelo: 'CX-5', ubicacion: 101 },
+        { chasis: VIN_A, marca: 'HYUNDAI', modelo: 'TUCSON', ubicacion: null },
+      ],
+      SUCURSALES,
+    );
+
+    const hoja = libro.getWorksheet(HOJA_PLANTILLA)!;
+    expect(hoja.getRow(1).values).toEqual([undefined, 'VIN', 'ID Sucursal', 'Marca', 'Modelo']);
+    expect(libro.getWorksheet(HOJA_SUCURSALES)!.getRow(1).values).toEqual([undefined, 'ID Sucursal', 'Nombre']);
+    expect(Object.keys((hoja as unknown as { dataValidations: { model: object } }).dataValidations.model)).toEqual(['B2:B3']);
+
+    // Releído como lo hace "Ubicación por Excel" (SheetJS, primera hoja).
+    const XLSX = await import('xlsx');
+    const wb = XLSX.read(await libro.xlsx.writeBuffer(), { type: 'array' });
+    expect(wb.SheetNames[0]).toBe(HOJA_PLANTILLA);
+    const matriz: unknown[][] = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: false, defval: '' });
+    expect(leerPlantillaUbicacion(matriz).filas).toEqual([
+      { fila: 2, vin: VIN_A, ubicacion: '' },
+      { fila: 3, vin: VIN_B, ubicacion: '101' },
+    ]);
+  });
+
+  it('should_build_empty_sheet_without_dropdown_when_there_are_no_vehicles', async () => {
+    const libro = await crearExportacionInventario([], SUCURSALES);
+    const hoja = libro.getWorksheet(HOJA_PLANTILLA)!;
+    expect(hoja.getCell('A1').value).toBe('VIN');
+    expect(Object.keys((hoja as unknown as { dataValidations: { model: object } }).dataValidations.model)).toEqual([]);
   });
 });
 
